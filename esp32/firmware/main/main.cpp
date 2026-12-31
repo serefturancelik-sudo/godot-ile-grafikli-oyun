@@ -308,6 +308,8 @@ static std::atomic<bool> home_joined;          // modeme bağlandı, adres bekle
 static int64_t home_try;
 static int home_way;
 static char target_ssid[33], target_password[65];
+static uint8_t target_bssid[6], target_channel; // kanal 0: modemin yeri bilinmiyor
+static int target_rssi;                         // ekrana yazılır, 0: hiç duyulmadı
 static bool own_now; // ev ağı olmadı: yeniden başlayana ya da ağ seçilene kadar kutunun kendi ağı kullanılır
 
 static void wifi_event(void*, esp_event_base_t base, int32_t id, void* data) {
@@ -343,19 +345,43 @@ static bool start_wifi(wifi_mode_t mode) {
     wifi_on = true;
     return true;
 }
+/** Modemi adıyla arar, en güçlüsünün kanalını ve kimliğini saklar. Uzun dinler: zayıf ağ tek geçişte kaçabilir */
+static void find_home() {
+    target_channel = 0;
+    for (int pass = 0; pass < 2 && !target_channel; pass++) {
+        wifi_scan_config_t c = {};
+        c.ssid = reinterpret_cast<uint8_t*>(target_ssid);
+        c.show_hidden = true;
+        c.scan_time.active.min = 150;
+        c.scan_time.active.max = 300;
+        wifi_ap_record_t found[4];
+        uint16_t n = 4;
+        if (esp_wifi_scan_start(&c, true) != ESP_OK || esp_wifi_scan_get_ap_records(&n, found) != ESP_OK || n == 0) continue;
+        target_channel = found[0].primary; // güçlüden zayıfa gelir
+        target_rssi = found[0].rssi;
+        memcpy(target_bssid, found[0].bssid, sizeof(target_bssid));
+    }
+}
 /** Her modem aynı ayarla anlaşmaz: 0 normal, 1 WPA3 ve korumalı çerçeve kapalı, 2 ayrıca eski ve sağlam 11b/g hızları */
 static bool home_connect(int way) {
     home_wanted = false;
     esp_wifi_disconnect();
     vTaskDelay(pdMS_TO_TICKS(way ? 200 : 20));
+    if (way || !target_channel) find_home();
     wifi_config_t config = {};
     memcpy(config.sta.ssid, target_ssid, strlen(target_ssid));
     memcpy(config.sta.password, target_password, strlen(target_password));
-    config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    config.sta.scan_method = target_channel ? WIFI_FAST_SCAN : WIFI_ALL_CHANNEL_SCAN;
+    if (target_channel) { // doğrudan o modemin kanalına git
+        config.sta.channel = target_channel;
+        config.sta.bssid_set = true;
+        memcpy(config.sta.bssid, target_bssid, sizeof(target_bssid));
+    }
     config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     config.sta.threshold.authmode = *target_password ? WIFI_AUTH_WPA_PSK : WIFI_AUTH_OPEN;
     config.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
-    config.sta.failure_retry_cnt = 2;
+    config.sta.threshold.rssi = -127; // ne kadar zayıf olursa olsun dene
+    config.sta.failure_retry_cnt = 5;
     config.sta.disable_wpa3_compatible_mode = way > 0;
     if (esp_wifi_set_config(WIFI_IF_STA, &config) != ESP_OK) return false;
     if (way) esp_wifi_disable_pmf_config(WIFI_IF_STA);
@@ -366,6 +392,7 @@ static bool home_connect(int way) {
     return esp_wifi_connect() == ESP_OK;
 }
 static bool join_home(const char* ssid, const char* password) {
+    if (strcmp(ssid, target_ssid) != 0) { target_channel = 0; target_rssi = 0; }
     strcpy(target_ssid, ssid);
     strcpy(target_password, password);
     home_reason = 0;
@@ -387,9 +414,9 @@ static bool bad_password() {
 static const char* home_problem() {
     static char text[96];
     const int code = home_joined ? 1000 : home_reason.load(); // 1000: modeme girildi ama adres gelmedi
-    if (own_now) snprintf(text, sizeof(text), "EV AĞI OLMADI (%d). TABLETİ BU AĞA BAĞLA, KODU YAZ", code);
+    if (own_now) snprintf(text, sizeof(text), "EV AĞI OLMADI (%d/%d). TABLETİ BU AĞA BAĞLA, KODU YAZ", code, -target_rssi);
     else if (!use_home()) return "TABLETİ BU AĞA BAĞLA, SONRA KODU YAZ";
-    else if (code) snprintf(text, sizeof(text), "BİRAZ BEKLE, YENİDEN DENENİYOR (%d)", code);
+    else if (code) snprintf(text, sizeof(text), "BİRAZ BEKLE, YENİDEN DENENİYOR (%d/%d)", code, -target_rssi);
     else return "BİRAZ BEKLE";
     return text;
 }
@@ -457,7 +484,7 @@ static void wifi_menu(const char* message) {
             u->message = "BAĞLANIYOR...";
             draw_frame();
             join_home(u->ssid, u->password);
-            const int64_t end = esp_timer_get_time() + 34000000;
+            const int64_t end = esp_timer_get_time() + 48000000;
             while (!home_linked && esp_timer_get_time() < end) {
                 push_home();
                 vTaskDelay(pdMS_TO_TICKS(100));
@@ -547,7 +574,7 @@ extern "C" void app_main() {
     load("kayit", &save, sizeof(save));
     game = game_create(&save, esp_random(), true);
     main_task = xTaskGetCurrentTaskHandle();
-    if (!game || !open_display() || xTaskCreatePinnedToCore(helper_task, "cizim", 6144, nullptr, 2, &helper, 0) != pdPASS) {
+    if (!game || !open_display() || xTaskCreatePinnedToCore(helper_task, "cizim", 6144, nullptr, 2, &helper, 1) != pdPASS) {
         ESP_LOGE(TAG, "Bellek yetmedi");
         return;
     }
@@ -581,7 +608,7 @@ extern "C" void app_main() {
 
         const bool ask = game_take_wifi(game);
         if (!wifi_on || !use_home() || home_linked || !game_is_host(game) || game_is_playing(game)) alone = ms;
-        const bool give_up = ms - alone > 45000;
+        const bool give_up = ms - alone > 55000;
         push_home();
         if (ask || give_up) {
             if (net) { net_close(net); net = nullptr; }
