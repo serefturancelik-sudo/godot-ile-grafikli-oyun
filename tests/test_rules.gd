@@ -574,3 +574,44 @@ func test_google() -> void:
 	check(up is Dictionary and int(up["xp"]) == 900 and int(up["achievements"]["a"]) == 5, "birleşen kayıt internete yazılır")
 	Account.sign_out()
 	check(not Account.signed_in and Account._token == "", "çıkış yapılır")
+	var fake: FakeAndroid = FakeAndroid.new()
+	Account.use_android(fake)
+	Account.desktop_id = ""
+	check(Account.available(), "Android'de düğme görünür")
+	Account.sign_in()
+	Account.sign_in()
+	check(fake.calls == 1 and fake.scopes.contains("drive.appdata"), "Google penceresi bir kez açılır")
+	fake.answer("giris_hata", 16)
+	check(await until(func() -> bool: return Account.status.contains("iptal"), 3.0) and not Account.signed_in, "iptal edilince uyarı çıkar")
+	fake.answer("giris_hata", 10)
+	await wait(0.2)
+	check(Account.status.contains("iptal"), "istenmeyen cevap yok sayılır")
+	Account.sign_in()
+	fake.answer("giris_hata", 10)
+	check(await until(func() -> bool: return Account.status.contains("açılmadı"), 3.0), "Google kaydı eksikse söylenir")
+	Account.sign_in()
+	fake.answer("giris_tamam", "T")
+	check(await until(func() -> bool: return Account.signed_in, 10.0), "Android anahtarıyla giriş yapılır (%s)" % Account.status)
+	Account.sign_out()
+	check(fake.left and not Account.signed_in, "Android'de çıkış yapılır")
+
+
+## Telefondaki eklentinin yerine geçer; o da cevabı başka iş parçacığından verir.
+class FakeAndroid extends RefCounted:
+	signal giris_tamam(token: String)
+	signal giris_hata(code: int)
+	var calls: int = 0
+	var scopes: String = ""
+	var left: bool = false
+
+	func giris(s: String) -> void:
+		calls += 1
+		scopes = s
+
+	func cikis() -> void:
+		left = true
+
+	func answer(name: String, value: Variant) -> void:
+		var t: Thread = Thread.new()
+		t.start(func() -> void: emit_signal(name, value))
+		t.wait_to_finish()

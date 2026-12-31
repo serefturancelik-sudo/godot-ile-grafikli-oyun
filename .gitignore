@@ -14,3 +14,7 @@ export_credentials.cfg
 
 # ESP32 derleme ayarı (SDK kopyalar)
 esp32/sdkconfig*
+
+# Android derlemesi
+android/
+.gradle/

@@ -1,0 +1,21 @@
+// Derleme: ANDROID_HOME ayarlıyken bu klasörde "gradle kur" -> ../GoogleGiris.aar
+plugins { id 'com.android.library' version '8.6.1' }
+
+android {
+    namespace 'com.cipilgames.googlegiris'
+    compileSdk 35
+    defaultConfig { minSdk 24 }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies {
+    compileOnly 'org.godotengine:godot:4.5.1.stable'
+    compileOnly 'com.google.android.gms:play-services-auth:21.4.0' // oyuna export_plugin.gd ekler, sürümler aynı kalmalı
+}
+
+tasks.register('kur', Copy) {
+    dependsOn 'assembleRelease'
+    from layout.buildDirectory.file('outputs/aar/GoogleGiris-release.aar')
+    into '..'
+    rename { 'GoogleGiris.aar' }
+}

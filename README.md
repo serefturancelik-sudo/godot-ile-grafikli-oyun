@@ -33,15 +33,21 @@ Telefonda dokunmatik düğmelerle oynanır.
 
 ## Google girişini açma
 
-Kod hazır ama oyun sahibinin Google kimliği olmadan çalışmaz; kimlik yokken düğme görünmez.
+Kod hazır ama Google, oyunu tanımadan giriş yaptırmaz. Tanıtmayı oyunun sahibi kendi Google hesabıyla yapar, ücretsizdir.
 
-1. [Google Cloud Console](https://console.cloud.google.com/)'da bir proje aç, **Google Drive API**'yi etkinleştir, OAuth izin ekranını doldur.
-2. **Credentials > Create credentials > OAuth client ID** ile iki kimlik oluştur:
-   - *Web application*: Authorized JavaScript origin olarak `https://serefturancelik-sudo.github.io` yaz.
-   - *Desktop app*: Windows, macOS ve Linux için.
-3. Kimlikleri `resources/google.cfg` dosyasına yaz, sürümleri yeniden dışa aktar.
+1. [Google Cloud Console](https://console.cloud.google.com/)'da bir proje aç, **Google Drive API**'yi etkinleştir.
+2. OAuth izin ekranını doldur (**External**), `drive.appdata` iznini ekle, sonra **Publish app** ile yayınla. Yayınlamazsan yalnız test listesindeki hesaplar girebilir.
+3. **Create credentials > OAuth client ID** ile kimlikleri oluştur:
 
-Oyun yalnız adı ve kendi gizli Drive klasörünü ister; ilerleme orada saklanır. Android'de Google girişi ve Google Play Games yoktur: ikisi için de oyunun Google Play Console'da kayıtlı olması gerekir.
+| Tür | Yazılacaklar | Sonra |
+|---|---|---|
+| Android | Paket: `com.cipilgames.nukleersavasi`<br>SHA-1: `7D:E3:C5:E9:8C:12:ED:B3:48:2A:55:E6:BA:46:96:8D:D3:BD:96:D9` | Başka bir şey gerekmez, APK'daki düğme çalışmaya başlar |
+| Web application | Authorized JavaScript origin: `https://serefturancelik-sudo.github.io` | Kimliği `resources/google.cfg`'ye yaz, web sürümünü yeniden dışa aktar |
+| Desktop app | - | Kimliği `resources/google.cfg`'ye yaz, Windows, macOS ve Linux sürümlerini yeniden dışa aktar |
+
+Kimlik yazılana kadar tarayıcı ve bilgisayar sürümlerinde düğme görünmez. Oyun yalnız adı ve kendi gizli Drive klasörünü ister; ilerleme orada saklanır. Google Play Games yoktur: oyunun Google Play Console'da kayıtlı olması gerekir.
+
+Android'de giriş `addons/google_giris` eklentisiyle, telefonun kendi Google penceresinde yapılır. Eklentinin Java kodu `kaynak/` klasöründe. APK dışa aktarmak için Godot'ta **Project > Install Android Build Template** gerekir.
 
 ## Kod yapısı
 
@@ -58,7 +64,7 @@ scripts/
 resources/     Bomba ayarları (.tres): fiyat, hasar, yarıçap
 shaders/       Mantar bulutu, şok dalgası, gökyüzü, zemin, çim, bayrak
 site/          Tanıtım sayfası (HTML)
-addons/        WebRTC eklentisi (Windows, macOS, Linux ve Android için)
+addons/        WebRTC eklentisi (Windows, macOS, Linux ve Android için), google_giris (Android Google penceresi)
 tools/         Doku, ses ve site üreten Python kodları
 tests/         Otomatik testler
 ```

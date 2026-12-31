@@ -3,6 +3,7 @@ extends Node
 ## gizli uygulama klasöründe saklar. Oyunun sunucusu yoktur; şifre oyuna hiç gelmez.
 ##  - Tarayıcı: Google Identity Services penceresi.
 ##  - Windows, macOS, Linux: sistem tarayıcısı + PKCE; cevap 127.0.0.1'de tek seferlik bir kapıya gelir.
+##  - Android: telefonun kendi Google penceresi (addons/google_giris eklentisi).
 
 signal changed
 
@@ -31,6 +32,8 @@ var _state: String = ""
 var _wait: float = 0.0
 var _save_in: float = -1.0
 var _uploading: bool = false
+var _android: Object
+var _android_busy: bool = false
 var _js_done: JavaScriptObject
 var _js_error: JavaScriptObject
 
@@ -42,6 +45,8 @@ func _ready() -> void:
 		web_id = c.get_value("google", "web_client_id", "")
 		desktop_id = c.get_value("google", "desktop_client_id", "")
 		desktop_secret = c.get_value("google", "desktop_client_secret", "")
+	if Engine.has_singleton("GoogleGiris"):
+		use_android(Engine.get_singleton("GoogleGiris"))
 	GameData.saved.connect(func() -> void:
 		if signed_in:
 			_save_in = 8.0)
@@ -49,15 +54,40 @@ func _ready() -> void:
 		JavaScriptBridge.eval("var s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;document.head.appendChild(s)", true)
 
 
+## Android eklentisini bağlar.
+func use_android(plugin: Object) -> void:
+	_android = plugin
+	# cevap Android'in kendi iş parçacığından gelir, oyununkine aktarılır
+	_android.connect("giris_tamam", func(token: String) -> void: _android_done.call_deferred(token, 0))
+	_android.connect("giris_hata", func(code: int) -> void: _android_done.call_deferred("", code))
+
+
+func _android_done(token: String, code: int) -> void:
+	if not _android_busy:
+		return
+	_android_busy = false
+	if token != "":
+		_got_token(token)
+		return
+	match code:
+		16: _set_status("Giriş iptal edildi.")
+		7, 15: _set_status("İnternete bağlanılamadı, yeniden dene.")
+		10: _set_status("Google girişi bu sürümde henüz açılmadı.")
+		1, 2, 3, 9, 17: _set_status("Google Play Hizmetleri yok veya güncel değil.")
+		_: _set_status("Giriş yapılamadı (kod %d)." % code)
+
+
 ## Bu sürümde Google girişi kullanılabilir mi?
 func available() -> bool:
 	if OS.has_feature("web"):
 		return web_id != ""
+	if _android:
+		return true
 	return desktop_id != "" and not OS.has_feature("mobile")
 
 
 func sign_in() -> void:
-	if not available() or signed_in or _server:
+	if not available() or signed_in or _server or _android_busy:
 		return
 	_set_status("Google penceresi açılıyor...")
 	if OS.has_feature("web"):
@@ -67,6 +97,10 @@ func sign_in() -> void:
 		w.nukeGoogleOk = _js_done
 		w.nukeGoogleErr = _js_error
 		JavaScriptBridge.eval("try{google.accounts.oauth2.initTokenClient({client_id:%s,scope:%s,callback:r=>r.access_token?nukeGoogleOk(r.access_token):nukeGoogleErr(''),error_callback:()=>nukeGoogleErr('')}).requestAccessToken()}catch(e){nukeGoogleErr('')}" % [JSON.stringify(web_id), JSON.stringify(SCOPES)], true)
+		return
+	if _android:
+		_android_busy = true
+		_android.call("giris", SCOPES)
 		return
 	_server = TCPServer.new()
 	if _server.listen(0, "127.0.0.1") != OK:
@@ -89,6 +123,8 @@ func auth_link() -> String:
 func sign_out() -> void:
 	if OS.has_feature("web") and _token != "":
 		JavaScriptBridge.eval("try{google.accounts.oauth2.revoke(%s)}catch(e){}" % JSON.stringify(_token), true)
+	if _android:
+		_android.call("cikis")
 	signed_in = false
 	_token = ""
 	_file_id = ""
