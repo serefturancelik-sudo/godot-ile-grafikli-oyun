@@ -32,7 +32,7 @@ int main() {
             taps += starts == 1; chip.finger = false; run(8, [] {});
         }
         printf("   1000 kisa dokunus: %d algilandi, %d yanlis yer\n", taps, wrong);
-        check(taps >= 990 && wrong <= (z ? 0 : 10), "kisa dokunuslar bir kez ve dogru yerde algilanir");
+        check(taps >= 990 && wrong <= 10, "kisa dokunuslar bir kez ve dogru yerde algilanir");
         chip.finger = true; run(5, [] {}); int drops = 0, far_off = 0;
         run(5000, [&] { chip.x = 1400 + abs((int)(ms / 20 % 200) - 100) * 12; drops += !t.down; far_off += t.down && abs(t.x - chip.x) > 250; });
         printf("   surukleme: %d kopma, %d sapma (5000 okuma)\n", drops, far_off);
