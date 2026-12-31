@@ -39,6 +39,7 @@ int wifi_screen_touch(WifiScreen* u, bool down, int x, int y) {
             if (k >= u->count || !inside(row_box(i), x, y)) continue;
             strcpy(u->ssid, u->nets[k].ssid); u->password[0] = 0; u->message = "";
             if (!u->nets[k].locked) return WIFI_CONNECT;
+            if (*u->saved_ssid && !strcmp(u->ssid, u->saved_ssid)) { strcpy(u->password, u->saved_password); return WIFI_CONNECT; }
             u->typing = true; u->keys = 0;
         }
         return WIFI_NOTHING;

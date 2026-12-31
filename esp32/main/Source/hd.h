@@ -9,6 +9,8 @@ static const uint8_t* assets;
 void game_set_assets(const uint8_t* data) { assets = data; }
 static const char *wifi_name = "", *wifi_password = "";
 void game_set_wifi(const char* name, const char* password) { wifi_name = name; wifi_password = password; } // şifre boşsa: evdeki ağdayız
+static const char* wifi_note = "";
+void game_set_wifi_note(const char* text) { wifi_note = text; }
 bool game_own_wifi(void) { return *wifi_password; }
 static const char* note = "";
 void game_set_note(const char* text) { note = text; } // menünün altında görünen uyarı

@@ -49,6 +49,9 @@ static void wifi_test(const char* d) {
     wtap(&u, LIST_NEXT); check(u.page == 1, "Wi-Fi: diger aglar"); wtap(&u, LIST_NEXT); check(u.page == 0, "Wi-Fi: basa doner");
     check(wtap(&u, row_box(3)) == WIFI_CONNECT && !strcmp(u.ssid, "Misafir") && !u.typing, "Wi-Fi: sifresiz ag dogrudan baglanir");
     wtap(&u, row_box(1)); check(u.typing && !strcmp(u.ssid, names[1]), "Wi-Fi: sifre ekrani");
+    strcpy(u.saved_ssid, u.nets[2].ssid); strcpy(u.saved_password, "eskisifre"); u.typing = false;
+    check(wtap(&u, row_box(2)) == WIFI_CONNECT && !u.typing && !strcmp(u.password, "eskisifre"), "Wi-Fi: kayitli agin sifresi sorulmaz");
+    wtap(&u, row_box(1)); check(u.typing && !*u.password, "Wi-Fi: baska agda sifre bos");
     type_text(&u, "kisa"); check(wtap(&u, PASS_OK) == WIFI_NOTHING && *u.message, "Wi-Fi: kisa sifre reddedilir");
     for (int i = 0; i < 6; i++) wtap(&u, PASS_DEL);
     char all[96]; for (int i = 0; i < 95; i++) all[i] = (char)(32 + i); all[95] = 0;

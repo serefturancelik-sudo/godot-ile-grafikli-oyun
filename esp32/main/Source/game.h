@@ -34,10 +34,13 @@ typedef struct {
     WifiNet nets[WIFI_MAX]; int count, page, keys; // keys: 0 küçük, 1 büyük harf, 2 işaretler
     bool typing, busy, down; int16_t x, y;
     char ssid[33], password[65]; const char* message;
+    char saved_ssid[33], saved_password[65]; // kayıtlı ağa dokununca şifre yeniden sorulmaz
 } WifiScreen;
 /** Dokunmayı işler, yapılacak işi döndürür (WIFI_...) */
 int wifi_screen_touch(WifiScreen* screen, bool down, int x, int y);
 void game_render_wifi(Game* game, uint16_t* out, int y0, int y1, const WifiScreen* screen);
+/** Odada bağlanmayı beklerken kodun yerinin altında yazar; metin kalıcı olmalı */
+void game_set_wifi_note(const char* text);
 /** Odadaki WI-FI düğmesine basıldıysa bir kez true döner */
 bool game_take_wifi(Game* game);
 /** Kutu kendi ağını mı yayıyor (evdeki ağa bağlı değil) */
