@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>Nükleer Savaşı</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+html,body{margin:0;height:100%;background:#0a0c10;color:#fff;font:16px sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;margin:auto;width:min(100vw,133.33vh);height:min(75vw,100vh);image-rendering:pixelated}
+#not{position:fixed;left:0;right:0;bottom:8px;text-align:center;opacity:.85;text-shadow:0 1px 3px #000;pointer-events:none}
+</style></head><body><canvas id="c" width="320" height="240"></canvas><div id="not"></div>
+<script>
+const kod="@@WASM@@",not=document.getElementById('not'),c=document.getElementById('c'),ctx=c.getContext('2d'),resim=ctx.createImageData(320,240);
+const dokunmatik=matchMedia('(pointer:coarse)').matches;
+const ipucu=dokunmatik?'Sol taraf: yürü · Sağ taraf: kaydırıp bak · Düşmana bakınca kendisi ateş eder':'WASD: yürü · Fare: bak · 1 2 3: bombalar · Shift: kay · Düşmana bakınca kendisi ateş eder';
+WebAssembly.instantiate(Uint8Array.from(atob(kod),h=>h.charCodeAt(0)),{env:{sinf:Math.sin,cosf:Math.cos,atan2f:Math.atan2}}).then(({instance:{exports:o}})=>{
+const bellek=o.memory.buffer,ekran=new Uint16Array(bellek,o.screen(),76800),tampon=new Uint8Array(bellek,o.buffer(),300),kayit=new Int32Array(bellek,o.save(),4);
+try{kayit.set(JSON.parse(localStorage.nukleer))}catch(e){}
+o.start(Math.random()*2**31|0);
+// --- kutuya bağlantı
+let ws,dolu=false;
+function baglan(){
+  ws=new WebSocket('ws://'+location.host+'/oda');ws.binaryType='arraybuffer';
+  ws.onmessage=e=>{const d=new Uint8Array(e.data);if(d[0]==0x53){dolu=true;yaz('Oda dolu. En fazla 4 kişi oynayabilir.');return}
+    if(d.length>300)return;tampon.set(d);o.apply(d.length);if(!bagli){bagli=true;o.linked(1);yaz(ipucu)}};
+  ws.onclose=()=>{bagli=false;o.linked(0);if(!dolu)yaz('Kutuya bağlanılıyor...');dolu=false;setTimeout(baglan,2000)};
+}
+let bagli=false;function yaz(t){not.textContent=t}
+baglan();
+setInterval(()=>{if(bagli&&ws.readyState==1&&ws.bufferedAmount<200){o.message();ws.send(tampon.slice(0,10))}},50);
+// --- dokunma: sol yarı yürüme, sağ yarı bakış, düğmeler ayrı; birkaç parmak aynı anda çalışır
+const parmak=new Map();let yon=[0,0];
+const yer=e=>{const r=c.getBoundingClientRect();return[(e.clientX-r.left)*320/r.width,(e.clientY-r.top)*240/r.height]};
+addEventListener('pointerdown',e=>{
+  const[x,y]=yer(e);
+  if(e.pointerType=='touch'&&!document.fullscreenElement&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().then(()=>screen.orientation.lock('landscape')).catch(()=>{});
+  if(document.pointerLockElement)return;
+  if(o.playing()&&x>=258&&x<322&&y>=55&&y<238){o.button(Math.min(3,(y-55)/45|0));return}
+  if(e.pointerType=='mouse'){if(c.requestPointerLock)c.requestPointerLock();return}
+  parmak.set(e.pointerId,{tur:x<140?'yuru':'bak',x,y,sx:x,sy:y});
+});
+addEventListener('pointermove',e=>{
+  if(document.pointerLockElement){if(Math.abs(e.movementX)<250)o.turn(e.movementX*.0032);return}
+  const p=parmak.get(e.pointerId);if(!p)return;const[x,y]=yer(e);
+  if(p.tur=='bak'){o.turn((x-p.x)*.012);p.x=x}else yon=[Math.max(-1,Math.min(1,(p.sy-y)/32)),Math.max(-1,Math.min(1,(x-p.sx)/32))];
+});
+const birak=e=>{const p=parmak.get(e.pointerId);if(p&&p.tur=='yuru')yon=[0,0];parmak.delete(e.pointerId)};
+addEventListener('pointerup',birak);addEventListener('pointercancel',birak);addEventListener('contextmenu',e=>e.preventDefault());
+// --- klavye
+const tus={};addEventListener('keydown',e=>{if(e.repeat)return;tus[e.code]=1;
+  const b={Digit1:0,Digit2:1,Digit3:2,ShiftLeft:3,Space:3,KeyC:3}[e.code];if(b!==undefined&&o.playing())o.button(b);if(e.code=='Space')e.preventDefault()});
+addEventListener('keyup',e=>tus[e.code]=0);addEventListener('blur',()=>{for(const k in tus)tus[k]=0;yon=[0,0];parmak.clear()});
+const v=k=>tus[k]?1:0;
+// --- çizim
+const p32=new Uint32Array(resim.data.buffer);let once=performance.now();
+function kare(t){
+  const dt=Math.min(.06,Math.max(0,(t-once)/1000));once=t;
+  o.walk(yon[0]+v('KeyW')+v('ArrowUp')-v('KeyS')-v('ArrowDown'),yon[1]+v('KeyD')-v('KeyA'));
+  const d=v('ArrowRight')-v('ArrowLeft');if(d)o.turn(d*2.4*dt);
+  o.frame(dt);
+  for(let i=0;i<76800;i++){const k=ekran[i];p32[i]=0xff000000|(k&31)*33/4<<16|(k>>5&63)*65/16<<8|(k>>11)*33/4}
+  ctx.putImageData(resim,0,0);
+  if(o.take_save())try{localStorage.nukleer=JSON.stringify([...kayit])}catch(e){}
+  requestAnimationFrame(kare);
+}
+window.oyun=o;requestAnimationFrame(kare);
+}).catch(e=>{not.textContent='Tarayıcın bu oyunu açamadı. Chrome ile dene.'});
+</script></body></html>

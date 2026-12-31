@@ -8,7 +8,7 @@ extern "C" {
 #endif
 
 enum { SCR_W = 320, SCR_H = 240 };
-enum { ACH_COUNT = 10 };
+enum { ACH_COUNT = 10, MAX_REMOTE = 3, SNAPSHOT_MAX = 300, INPUT_SIZE = 10 };
 
 /** SD karta yazılan kalıcı bilgiler */
 typedef struct {
@@ -37,6 +37,32 @@ bool game_wants_exit(const Game* game);
 /** Kaydedilecek yeni bilgi varsa true döner ve save'i doldurur */
 bool game_take_save(Game* game, SaveData* save);
 void game_set_fps(Game* game, int fps);
+
+// ---- Çok oyunculu: maçı kutu yönetir, tablet ve PC tarayıcıdan bağlanır ----
+/** Kutu: oda açık mı (sunucu çalışmalı mı) */
+bool game_is_host(const Game* game);
+/** Kutu: odada görünen adres. Wi-Fi yoksa boş metin. */
+void game_set_address(Game* game, const char* address);
+/** Kutu: yeni oyuncu. Numarasını, yer yoksa -1 döner. */
+int game_join(Game* game);
+void game_leave(Game* game, int player);
+/** Kutu: oyuncuya gönderilecek anlık durum. Uzunluğu döner. */
+int game_snapshot(Game* game, int player, uint8_t* out);
+/** Kutu: oyuncudan gelen hareket ve düğmeler */
+void game_input(Game* game, int player, const uint8_t* data, int size);
+
+/** Tarayıcı: oyunu bağlanan oyuncu olarak başlatır */
+void game_start_client(Game* game);
+void game_set_linked(Game* game, bool linked);
+void game_apply(Game* game, const uint8_t* data, int size);
+/** Tarayıcı: kutuya gönderilecek INPUT_SIZE bayt */
+void game_message(Game* game, uint8_t* out);
+bool game_is_playing(const Game* game);
+/** İleri/geri ve yana yürüme, -1..1 */
+void game_walk(Game* game, float forward, float side);
+void game_turn(Game* game, float angle);
+/** 0 roket, 1 uçak, 2 nükleer, 3 kay */
+void game_button(Game* game, int button);
 
 #ifdef __cplusplus
 }

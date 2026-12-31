@@ -1,6 +1,7 @@
 // Nükleer Savaşı Mini - Tactility bağlantısı: ekran, dokunma, SD kart kaydı.
 // Oyunun kendisi game.c içinde.
 #include "game.h"
+#include "net.h"
 
 #include <app/event.h>
 #include <app/paths.h>
@@ -157,6 +158,10 @@ static bool run(Sender* s, Touch* touch, bool swapped) {
         bool closing = false;
         TickType_t last = xTaskGetTickCount(), fps_start = last;
         int frames = 0;
+        Net* net = nullptr;
+        TickType_t net_retry = last;
+        char page[160];
+        const bool has_page = app_paths_get_assets_path(APP_ID, "oyun.html.gz", page, sizeof(page)) == ERROR_NONE;
         while (!closing && !game_wants_exit(game)) {
             AppEvent event {};
             while (app_event_poll(&events, &event) == ERROR_NONE) if (event.type == APP_EVENT_CLOSE) closing = true;
@@ -168,6 +173,10 @@ static bool run(Sender* s, Touch* touch, bool swapped) {
             const bool down = read_touch(touch, &x, &y);
             game_update(game, dt, down, x, y);
             if (game_take_save(game, &save)) store(&save);
+
+            if (!game_is_host(game)) { net_close(net); net = nullptr; }
+            else if (net) net_poll(net, now * portTICK_PERIOD_MS);
+            else if (has_page && static_cast<int32_t>(now - net_retry) >= 0) { net = net_open(game, page); net_retry = now + pdMS_TO_TICKS(2000); }
 
             game_prepare(game);
             for (int row = 0; row < SCR_H; row += BAND) {
@@ -182,6 +191,7 @@ static bool run(Sender* s, Touch* touch, bool swapped) {
             }
             vTaskDelay(1); // öteki görevlere de sıra gelsin
         }
+        net_close(net);
         app_event_unsubscribe(&events);
         task_event_group_destruct(&group);
 

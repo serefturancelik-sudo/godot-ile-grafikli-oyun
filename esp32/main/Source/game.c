@@ -10,6 +10,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Kod RAM'e yüklendiği için küçük derlenir (-Os); yalnız çizimin ağır yerleri hız için derlenir
+#if defined(__GNUC__) && !defined(__clang__)
+#define HOT __attribute__((optimize("O2", "fast-math")))
+#else
+#define HOT
+#endif
+
 #define PI 3.14159265f
 #define MAXF(a, b) ((a) > (b) ? (a) : (b))
 #define MINF(a, b) ((a) < (b) ? (a) : (b))
@@ -54,7 +61,11 @@ typedef struct {
 enum { FX_NONE, FX_BOOM, FX_ROCKET, FX_PLANE_BOMB, FX_RADIATION, FX_SPARK, FX_MUSHROOM, FX_CORPSE };
 typedef struct { uint8_t kind, owner; float x, y, z, vx, vy, t, life; } Fx;
 typedef struct { float dist; int16_t cx, top, w, h; uint8_t kind, id, shade; } Vis;
-enum { ST_MENU, ST_ACH, ST_PLAY, ST_PAUSE, ST_END };
+enum { ST_MENU, ST_ACH, ST_PLAY, ST_PAUSE, ST_END, ST_LOBBY };
+enum { NET_SOLO, NET_HOST, NET_CLIENT };
+// Bir oyuncunun başına gelenler. Kutudaki oyuncuda hemen işlenir, uzaktakine ağdan gönderilir.
+enum { EV_KILL, EV_BOMB, EV_AIR, EV_STREAK, EV_DEATH, EV_HURT, EV_SIREN, EV_SHELTER, EV_FLASH };
+typedef struct { int money, kills, streak; uint16_t events; uint8_t spawn_seq; } Player;
 enum { A_FIRST, A_STREAK, A_BOMB, A_AIR, A_NUKE, A_SHELTER, A_DOOR, A_WIN, A_HARD, A_MAPS };
 static const char* const ACH_NAME[ACH_COUNT] = { "İLK KAN", "5'Lİ SERİ", "BOMBACI", "HAVA DESTEĞİ", "NÜKLEER GÜÇ",
     "SIĞINAKTA", "SON SANİYE", "ZAFER", "ZOR ZAFER", "GEZGİN" };
@@ -77,7 +88,12 @@ struct Game {
     uint32_t rng;
     bool swapped, ash, exit, save_dirty, show_new_best;
     SaveData save;
-    int state, map_id, level, money, score[2], kills, streak, fps;
+    int state, map_id, level, score[2], fps;
+    // çok oyunculu
+    int net, me; bool joined[MAX_REMOTE], versus, linked;
+    Player p[SOLDIERS];
+    float net_x[SOLDIERS], net_y[SOLDIERS], net_a[SOLDIERS];
+    float key_f, key_s, look_t; uint8_t buttons; char address[28];
     float time, field_t, flash, shake, hurt, eye, horizon_shift, menu_angle;
     // nükleer bomba
     float nuke; int nuke_owner; float door, door_reopen; bool red_nuke_done, door_slid;
@@ -98,6 +114,16 @@ static float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : 
 static float wrap(float a) { while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 * PI; return a; }
 static float dist2d(float x, float y) { return sqrtf(x * x + y * y); }
 static int team_of(int i) { return i < TEAM ? 0 : 1; }
+/** Uzaktaki oyuncunun yönettiği asker */
+static int soldier_of(const Game* g, int player) {
+    static const uint8_t SAME[MAX_REMOTE] = { 1, 2, 3 }, VERSUS[MAX_REMOTE] = { 4, 1, 5 };
+    return g->versus ? VERSUS[player] : SAME[player];
+}
+static bool is_human(const Game* g, int i) {
+    if (i == g->me) return true;
+    if (g->net == NET_HOST) for (int k = 0; k < MAX_REMOTE; k++) if (g->joined[k] && soldier_of(g, k) == i) return true;
+    return false;
+}
 static char* put_str(char* p, const char* s) { while (*s) *p++ = *s++; *p = 0; return p; }
 static char* put_int(char* p, int v) {
     char t[12]; int n = 0;
@@ -161,8 +187,28 @@ static void award(Game* g, int id) {
     if (g->save.achievements & (1 << id)) return;
     g->save.achievements |= 1 << id;
     g->toast_queue |= (uint16_t)(1 << id);
-    g->money += 300;
+    if (g->net == NET_CLIENT) g->buttons |= 1 << (id == A_DOOR ? 5 : 4); // parayı kutu verir
+    else g->p[g->me].money += id == A_DOOR ? 2000 : 300;
     g->save_dirty = true;
+}
+
+static void local_event(Game* g, int ev) {
+    switch (ev) {
+        case EV_KILL: say(g, "ELEDİN! +100$", C_YELLOW); award(g, A_FIRST); break;
+        case EV_BOMB: award(g, A_BOMB); break;
+        case EV_AIR: award(g, A_AIR); break;
+        case EV_STREAK: award(g, A_STREAK); break;
+        case EV_DEATH: say(g, "ELENDİN!", C_RED); break;
+        case EV_HURT: g->hurt = 0.5f; break;
+        case EV_SIREN: say(g, "SIĞINAĞA KOŞ!", C_ORANGE); break;
+        case EV_SHELTER: award(g, A_SHELTER); say(g, "KURTULDUN!", C_GREEN); break;
+        case EV_FLASH: g->flash = 1.6f; g->shake = 1.5f; break;
+        default: break;
+    }
+}
+static void notify(Game* g, int i, int ev) {
+    if (i == g->me) local_event(g, ev);
+    else if (is_human(g, i)) g->p[i].events |= (uint16_t)(1 << ev);
 }
 
 static Fx* add_fx(Game* g, int kind, int owner, float x, float y, float life) {
@@ -221,15 +267,16 @@ static void spawn(Game* g, int i) {
     for (int y = 0; y < MAP_N; y++) for (int x = 0; x < MAP_N; x++) if (g->map[y][x] == want && skip-- == 0) { s->x = x + 0.5f; s->y = y + 0.5f; }
     s->hp = 100; s->alive = true; s->slide = 0; s->target = -1; s->last_hit_by = -1; s->fire_cd = 0.8f;
     s->angle = team_of(i) ? -PI * 0.75f : PI * 0.25f;
-    if (i == 0) { g->eye = 0.5f; g->hurt = 0; }
+    g->p[i].spawn_seq++;
+    if (i == g->me) { g->eye = 0.5f; g->hurt = 0; }
 }
 
 static void start_match(Game* g) {
     for (int y = 0; y < MAP_N; y++) memcpy(g->map[y], MAPS[g->map_id][y], MAP_N);
     memset(g->s, 0, sizeof(g->s)); memset(g->fx, 0, sizeof(g->fx));
     g->ash = false; build_palette(g);
-    for (int i = 0; i < SOLDIERS; i++) spawn(g, i);
-    g->money = 300; g->score[0] = g->score[1] = g->kills = g->streak = 0;
+    for (int i = 0; i < SOLDIERS; i++) { spawn(g, i); g->p[i].money = 300; g->p[i].kills = g->p[i].streak = 0; g->p[i].events = 0; }
+    g->score[0] = g->score[1] = 0;
     g->time = MATCH_TIME; g->field_t = 0; g->nuke = 0; g->door = 1; g->door_reopen = 0; g->red_nuke_done = false; g->door_slid = false;
     g->flash = g->shake = g->hurt = 0; g->msg_t = 0; g->show_new_best = false;
     for (int i = 0; i < 3; i++) flood(g, i);
@@ -242,23 +289,29 @@ static void kill(Game* g, int victim, int killer, int weapon) {
     add_fx(g, FX_CORPSE, victim, v->x, v->y, 6);
     if (team_of(killer) != team_of(victim)) {
         g->score[team_of(killer)]++;
-        if (killer == 0) {
-            g->kills++; g->streak++; g->money += 100;
-            say(g, "ELEDİN! +100$", C_YELLOW);
-            award(g, A_FIRST);
-            if (g->streak >= 5) award(g, A_STREAK);
-            if (weapon == 1) award(g, A_BOMB);
-            if (weapon == 2) award(g, A_AIR);
+        if (is_human(g, killer)) {
+            Player* k = &g->p[killer];
+            k->kills++; k->streak++; k->money += 100;
+            notify(g, killer, EV_KILL);
+            if (k->streak >= 5) notify(g, killer, EV_STREAK);
+            if (weapon == 1) notify(g, killer, EV_BOMB);
+            if (weapon == 2) notify(g, killer, EV_AIR);
         }
     }
-    if (victim == 0) { g->streak = 0; say(g, "ELENDİN!", C_RED); }
+    g->p[victim].streak = 0;
+    notify(g, victim, EV_DEATH);
 }
 static void damage(Game* g, int victim, int by, int amount, int weapon) {
     Soldier* v = &g->s[victim];
     if (!v->alive || (team_of(by) == team_of(victim))) return;
     v->last_hit_by = (int8_t)by;
-    if (victim == 0) { g->hurt = 0.5f; if (g->level == 0) amount = amount * 6 / 10; }
+    if (is_human(g, victim)) { notify(g, victim, EV_HURT); if (g->level == 0) amount = amount * 6 / 10; }
     if (v->hp <= amount) kill(g, victim, by, weapon); else v->hp = (int8_t)(v->hp - amount);
+}
+
+static void shake_from(Game* g, float x, float y) {
+    float d = dist2d(g->s[g->me].x - x, g->s[g->me].y - y);
+    g->shake = MAXF(g->shake, clampf(1.2f - d / 10, 0, 1));
 }
 
 static void explode(Game* g, float x, float y, float radius, int by, int weapon) {
@@ -271,8 +324,7 @@ static void explode(Game* g, float x, float y, float radius, int by, int weapon)
     int r = (int)radius;
     for (int cy = (int)y - r; cy <= (int)y + r; cy++) for (int cx = (int)x - r; cx <= (int)x + r; cx++)
         if (cell(g, cx, cy) == 'C') g->map[cy][cx] = '.'; // sandık parçalanır
-    float d = dist2d(g->s[0].x - x, g->s[0].y - y);
-    g->shake = MAXF(g->shake, clampf(1.2f - d / 10, 0, 1));
+    shake_from(g, x, y);
 }
 
 static bool can_stand(const Game* g, float x, float y, bool sliding) {
@@ -306,7 +358,7 @@ static void fire_rocket(Game* g, int from) {
 }
 static void launch_nuke(Game* g, int by) {
     g->nuke = NUKE_TIME; g->nuke_owner = by; g->door = 1; g->door_reopen = 0; g->door_slid = false;
-    say(g, by == 0 ? "BÜYÜK BOMBA YOLDA!" : "SIĞINAĞA KOŞ!", C_ORANGE);
+    for (int i = 0; i < SOLDIERS; i++) notify(g, i, EV_SIREN);
 }
 
 /** En yakın görünen düşman, yoksa -1 */
@@ -363,15 +415,17 @@ static void update_bot(Game* g, int i, float dt) {
 }
 
 static void detonate(Game* g) {
-    g->flash = 1.6f; g->shake = 1.5f; g->nuke = 0; g->door = 0; g->door_reopen = 3;
+    g->nuke = 0; g->door = 0; g->door_reopen = 3;
     // Kapının tam altında kalan içeri alınır
     for (int i = 0; i < SOLDIERS; i++) {
         Soldier* s = &g->s[i];
-        if (s->alive && cell(g, (int)s->x, (int)s->y) == 'D') { s->x = (int)s->x + (cell(g, (int)s->x + 1, (int)s->y) == 'b' ? 1.5f : -0.5f); s->in_bunker = true; }
+        if (s->alive && cell(g, (int)s->x, (int)s->y) == 'D') { s->x = (int)s->x + (cell(g, (int)s->x + 1, (int)s->y) == 'b' ? 1.5f : -0.5f); s->in_bunker = true; g->p[i].spawn_seq++; }
     }
-    bool safe = g->s[0].alive && g->s[0].in_bunker;
-    for (int i = 0; i < SOLDIERS; i++) if (g->s[i].alive && !g->s[i].in_bunker) kill(g, i, g->nuke_owner, 3);
-    if (safe) { award(g, A_SHELTER); say(g, "KURTULDUN!", C_GREEN); }
+    for (int i = 0; i < SOLDIERS; i++) {
+        notify(g, i, EV_FLASH);
+        if (!g->s[i].alive) continue;
+        if (g->s[i].in_bunker) notify(g, i, EV_SHELTER); else kill(g, i, g->nuke_owner, 3);
+    }
     for (int y = 0; y < MAP_N; y++) for (int x = 0; x < MAP_N; x++) if (g->map[y][x] == 'C') g->map[y][x] = '.';
     g->ash = true; build_palette(g);
     add_fx(g, FX_MUSHROOM, 0, 12, 12, 7);
@@ -413,34 +467,45 @@ static void update_fx(Game* g, float dt) {
 enum { TK_NONE, TK_STICK, TK_LOOK, TK_BUTTON };
 enum { STICK_X = 58, STICK_Y = 180, STICK_R = 46, BTN_X = 262, BTN_W = 56, BTN_H = 41, BTN_Y = 58, BTN_STEP = 45 };
 
+static const int PRICE[3] = { PRICE_SMALL, PRICE_AIR, PRICE_NUKE };
+
+/** Bomba atar. Kutuda çalışır; uzaktaki oyuncunun düğmesi de buraya gelir. */
+static void use_weapon(Game* g, int i, int b) {
+    Soldier* p = &g->s[i];
+    if (!p->alive || g->p[i].money < PRICE[b] || (b == 2 && (g->nuke > 0 || g->door_reopen > 0))) return;
+    g->p[i].money -= PRICE[b];
+    if (b == 0) { fire_rocket(g, i); p->muzzle = 0.15f; }
+    else if (b == 1) { // bakılan yöne, ilk engelin önüne düşer
+        float x = p->x, y = p->y, dx = cosf(p->angle) * 0.2f, dy = sinf(p->angle) * 0.2f;
+        for (int k = 0; k < 45; k++) {
+            char c = cell(g, (int)(x + dx), (int)(y + dy));
+            if (solid(c) || c == 'D') break;
+            x += dx; y += dy;
+        }
+        int e = visible_enemy(g, i, 10);
+        if (e >= 0 && fabsf(wrap(atan2f(g->s[e].y - p->y, g->s[e].x - p->x) - p->angle)) < 0.45f) { x = g->s[e].x; y = g->s[e].y; }
+        add_fx(g, FX_PLANE_BOMB, i, x, y, 1.6f);
+    } else launch_nuke(g, i);
+}
+
+/** Bu ekrandaki oyuncu bir düğmeye bastı: 0 roket, 1 uçak, 2 nükleer, 3 kay */
 static void press_button(Game* g, int b) {
-    Soldier* p = &g->s[0];
-    if (!p->alive) return;
+    Soldier* p = &g->s[g->me];
+    if (!p->alive || g->state != ST_PLAY) return;
     if (b == 3) {
         if (p->slide > 0) return;
         p->slide = 0.65f;
         g->slide_dx = cosf(p->angle); g->slide_dy = sinf(p->angle);
         return;
     }
-    static const int PRICE[3] = { PRICE_SMALL, PRICE_AIR, PRICE_NUKE };
     if (b == 2 && (g->nuke > 0 || g->door_reopen > 0)) { say(g, "BOMBA ZATEN YOLDA", C_WHITE); return; }
-    if (g->money < PRICE[b]) { say(g, "PARAN YETMİYOR", C_RED); return; }
-    g->money -= PRICE[b];
-    if (b == 0) { fire_rocket(g, 0); p->muzzle = 0.15f; }
-    else if (b == 1) { // bakılan yöne, ilk engelin önüne düşer
-        float x = p->x, y = p->y;
-        for (int k = 0; k < 45; k++) {
-            float nx = x + g->cam_cos * 0.2f, ny = y + g->cam_sin * 0.2f;
-            char c = cell(g, (int)nx, (int)ny);
-            if (solid(c) || c == 'D') break;
-            x = nx; y = ny;
-        }
-        int e = visible_enemy(g, 0, 10);
-        if (e >= 0 && fabsf(wrap(atan2f(g->s[e].y - p->y, g->s[e].x - p->x) - p->angle)) < 0.45f) { x = g->s[e].x; y = g->s[e].y; }
-        add_fx(g, FX_PLANE_BOMB, 0, x, y, 1.6f);
-        say(g, "UÇAK GELİYOR!", C_YELLOW);
-    } else { launch_nuke(g, 0); award(g, A_NUKE); }
+    if (g->p[g->me].money < PRICE[b]) { say(g, "PARAN YETMİYOR", C_RED); return; }
+    if (g->net == NET_CLIENT) g->buttons |= 1 << b; else use_weapon(g, g->me, b);
+    if (b == 1) say(g, "UÇAK GELİYOR!", C_YELLOW);
+    if (b == 2) { say(g, "BÜYÜK BOMBA YOLDA!", C_ORANGE); award(g, A_NUKE); }
 }
+
+void game_turn(Game* g, float angle) { g->s[g->me].angle = wrap(g->s[g->me].angle + angle); if (angle != 0) g->look_t = 0.25f; }
 
 static void update_touch(Game* g, float dt, bool down, int x, int y) {
     bool begin = down && !g->was_down;
@@ -465,13 +530,24 @@ static void update_touch(Game* g, float dt, bool down, int x, int y) {
     }
     if (g->touch_kind == TK_LOOK) {
         int dx = x - g->last_x;
-        if (dx > -60 && dx < 60) g->s[0].angle = wrap(g->s[0].angle + dx * 0.011f);
+        if (dx > -60 && dx < 60) game_turn(g, dx * 0.011f);
         g->last_x = x;
     }
 }
 
-static void update_player(Game* g, float dt) {
-    Soldier* p = &g->s[0];
+/** Askerin baktığı düşmana kendiliğinden ateş etmesi */
+static void human_fire(Game* g, int i, float dt) {
+    Soldier* p = &g->s[i];
+    if (!p->alive || (p->fire_cd -= dt) > 0) return;
+    int e = visible_enemy(g, i, 11);
+    if (e < 0) return;
+    float dx = g->s[e].x - p->x, dy = g->s[e].y - p->y;
+    if (fabsf(wrap(atan2f(dy, dx) - p->angle)) < 0.05f + 0.28f / dist2d(dx, dy)) { p->fire_cd = 0.17f; shoot_at(g, i, e, 0.85f, 14); }
+}
+
+/** Bu ekrandaki oyuncunun yürümesi, dönmesi, kayması */
+static void control_player(Game* g, float dt) {
+    Soldier* p = &g->s[g->me];
     if (!p->alive) return;
     float sx = fabsf(g->stick_x) < 0.18f ? 0 : g->stick_x, sy = fabsf(g->stick_y) < 0.18f ? 0 : g->stick_y;
     p->angle = wrap(p->angle + sx * fabsf(sx) * 2.9f * dt);
@@ -485,41 +561,36 @@ static void update_player(Game* g, float dt) {
         if (p->slide <= 0 && cell(g, (int)p->x, (int)p->y) == 'D' && g->door > 0.12f) p->slide = 0.05f;
         p->moving = false;
     } else {
-        float v = -sy * (sy < 0 ? 2.9f : 2.0f);
-        p->moving = v != 0;
-        if (p->moving) { p->walk += dt * 9; move(g, p, cosf(p->angle) * v * dt, sinf(p->angle) * v * dt); }
+        float f = clampf(-sy + g->key_f, -1, 1), v = f * (f > 0 ? 2.9f : 2.0f), side = clampf(g->key_s, -1, 1) * 2.2f;
+        p->moving = v != 0 || side != 0;
+        if (p->moving) { p->walk += dt * 9; move(g, p, (cosf(p->angle) * v - sinf(p->angle) * side) * dt, (sinf(p->angle) * v + cosf(p->angle) * side) * dt); }
     }
     char now = cell(g, (int)p->x, (int)p->y);
     if (was != 'D' && now == 'D') g->door_slid = p->slide > 0 && before < 0.55f;
     if (was == 'D' && now == 'b' && g->door_slid && g->nuke > 0) {
         g->door_slid = false;
-        if (!(g->save.achievements & (1 << A_DOOR))) g->money += 1700;
         award(g, A_DOOR); say(g, "KIL PAYI!", C_YELLOW);
         add_fx(g, FX_SPARK, 0, p->x, p->y, 0.4f);
     }
-    // Nişan yardımı ve kendiliğinden ateş
-    p->fire_cd -= dt;
-    int e = visible_enemy(g, 0, 11);
-    if (e >= 0) {
-        Soldier* t = &g->s[e];
-        float d = dist2d(t->x - p->x, t->y - p->y), a = wrap(atan2f(t->y - p->y, t->x - p->x) - p->angle);
-        if (fabsf(a) < 0.3f && sx == 0 && g->touch_kind != TK_LOOK) p->angle = wrap(p->angle + a * MINF(1, dt * 5));
-        if (fabsf(a) < 0.05f + 0.28f / d && p->fire_cd <= 0) {
-            p->fire_cd = 0.17f;
-            shoot_at(g, 0, e, 0.85f, 14);
-        }
+    // Nişan yardımı: oyuncu bakışını çevirmiyorken yakındaki düşmana hafifçe döner
+    g->look_t -= dt;
+    int e = visible_enemy(g, g->me, 11);
+    if (e >= 0 && sx == 0 && g->look_t <= 0) {
+        float a = wrap(atan2f(g->s[e].y - p->y, g->s[e].x - p->x) - p->angle);
+        if (fabsf(a) < 0.3f) p->angle = wrap(p->angle + a * MINF(1, dt * 5));
     }
 }
 
 static void end_match(Game* g) {
     g->state = ST_END; g->was_down = true;
-    if (g->score[0] > g->score[1]) {
+    int team = team_of(g->me), kills = g->p[g->me].kills;
+    if (g->score[team] > g->score[!team]) {
         g->save.wins++; g->save.maps_won |= 1 << g->map_id;
         award(g, A_WIN);
         if (g->level == 2) award(g, A_HARD);
         if (g->save.maps_won == 7) award(g, A_MAPS);
     }
-    if (g->kills > g->save.best_kills) { g->save.best_kills = g->kills; g->show_new_best = true; }
+    if (kills > g->save.best_kills) { g->save.best_kills = kills; g->show_new_best = true; }
     g->save_dirty = true;
 }
 
@@ -537,13 +608,13 @@ static void update_match(Game* g, float dt) {
         if (g->nuke <= 0) detonate(g);
     } else if (g->door_reopen > 0) { g->door_reopen -= dt; if (g->door_reopen < 1) g->door = 1 - g->door_reopen; if (g->door_reopen <= 0) g->door = 1; }
     if (g->level > 0 && !g->red_nuke_done && g->time < 95 && g->nuke <= 0 && g->door_reopen <= 0) { g->red_nuke_done = true; launch_nuke(g, TEAM); }
-    update_player(g, dt);
+    control_player(g, dt);
     for (int i = 0; i < SOLDIERS; i++) {
         Soldier* s = &g->s[i];
         s->muzzle -= dt;
         if (!s->alive) { if ((s->respawn -= dt) <= 0 && !(g->nuke > 0 && g->nuke < 4)) spawn(g, i); continue; }
-        if (i == 0) { if (s->hp < 100 && rnd(g) < dt * 4 && g->hurt <= 0) s->hp++; continue; }
-        if (s->slide > 0) s->slide -= dt;
+        if (i != g->me && s->slide > 0) s->slide -= dt;
+        if (is_human(g, i)) { if (s->hp < 100 && rnd(g) < dt * 3) s->hp++; human_fire(g, i, dt); continue; }
         update_bot(g, i, dt);
     }
     update_fx(g, dt);
@@ -554,7 +625,8 @@ static bool hit(int x, int y, int bx, int by, int w, int h) { return x >= bx && 
 static void menu_tap(Game* g, int x, int y) {
     switch (g->state) {
         case ST_MENU:
-            if (hit(x, y, 90, 78, 140, 40)) { start_match(g); g->state = ST_PLAY; }
+            if (hit(x, y, 40, 78, 116, 40)) { start_match(g); g->state = ST_PLAY; }
+            else if (hit(x, y, 164, 78, 116, 40)) { g->net = NET_HOST; g->versus = false; g->address[0] = 0; g->state = ST_LOBBY; }
             else if (hit(x, y, 40, 124, 240, 32)) { g->map_id = (g->map_id + (x < 160 ? MAP_COUNT - 1 : 1)) % MAP_COUNT; int id = g->map_id; start_match(g); g->map_id = id; }
             else if (hit(x, y, 40, 160, 240, 32)) g->level = (g->level + (x < 160 ? 2 : 1)) % 3;
             else if (hit(x, y, 40, 198, 116, 34)) g->state = ST_ACH;
@@ -563,9 +635,14 @@ static void menu_tap(Game* g, int x, int y) {
         case ST_ACH: g->state = ST_MENU; break;
         case ST_PAUSE:
             if (hit(x, y, 80, 90, 160, 42)) g->state = ST_PLAY;
-            else if (hit(x, y, 80, 142, 160, 42)) { start_match(g); g->state = ST_MENU; }
+            else if (hit(x, y, 80, 142, 160, 42)) { start_match(g); g->state = g->net == NET_HOST ? ST_LOBBY : ST_MENU; }
             break;
-        case ST_END: if (hit(x, y, 30, 188, 126, 42)) { start_match(g); g->state = ST_PLAY; } else if (hit(x, y, 164, 188, 126, 42)) { start_match(g); g->state = ST_MENU; } break;
+        case ST_END: if (hit(x, y, 30, 188, 126, 42)) { start_match(g); g->state = ST_PLAY; } else if (hit(x, y, 164, 188, 126, 42)) { start_match(g); g->state = g->net == NET_HOST ? ST_LOBBY : ST_MENU; } break;
+        case ST_LOBBY:
+            if (hit(x, y, 40, 150, 240, 34)) g->versus = !g->versus;
+            else if (hit(x, y, 40, 194, 116, 38)) { g->net = NET_SOLO; g->state = ST_MENU; memset(g->joined, 0, sizeof(g->joined)); }
+            else if (hit(x, y, 164, 194, 116, 38)) { start_match(g); g->state = ST_PLAY; }
+            break;
         default: break;
     }
 }
@@ -587,9 +664,162 @@ bool game_take_save(Game* g, SaveData* save) {
     g->save_dirty = false; *save = g->save; return true;
 }
 
+// ---- Çok oyunculu --------------------------------------------------------------------------
+// Kutu maçın sahibidir: can, para, vuruş ve botlar orada hesaplanır. Bağlanan oyuncu yalnız kendi
+// askerini yürütür ve yerini bildirir; böylece ağ gecikmesi yürüyüşte hissedilmez.
+// Kutu asker doğurunca veya yerini değiştirince spawn_seq artar, eski numaralı yer bilgisi sayılmaz.
+enum { MSG_STATE = 0x51, MSG_INPUT = 0x52 };
+typedef struct { uint8_t* p; } Out;
+typedef struct { const uint8_t *p, *end; } In;
+static void w8(Out* o, int v) { *o->p++ = (uint8_t)v; }
+static void w16(Out* o, int v) { w8(o, v & 255); w8(o, (v >> 8) & 255); }
+static int r8(In* i) { return i->p < i->end ? *i->p++ : 0; }
+static int r16(In* i) { int a = r8(i); return a | (r8(i) << 8); }
+static int angle_out(float a) { return (int)(a * 10000) & 0xFFFF; }
+static float angle_in(int v) { return (int16_t)v / 10000.0f; }
+
+bool game_is_host(const Game* g) { return g->net == NET_HOST; }
+void game_set_address(Game* g, const char* a) { int i = 0; while (a[i] && i < (int)sizeof(g->address) - 1) { g->address[i] = a[i]; i++; } g->address[i] = 0; }
+int game_join(Game* g) {
+    for (int k = 0; k < MAX_REMOTE; k++) if (!g->joined[k]) {
+        g->joined[k] = true;
+        int i = soldier_of(g, k);
+        g->p[i].money = 300; g->p[i].kills = g->p[i].streak = 0; g->p[i].events = 0; g->p[i].spawn_seq++;
+        return k;
+    }
+    return -1;
+}
+void game_leave(Game* g, int player) { g->joined[player] = false; } // askeri yine bot yönetir
+
+/** Haritadaki sandıklar sırayla birer bit: duruyorsa 1 */
+static uint32_t crates_out(const Game* g) {
+    uint32_t bits = 0; int n = 0;
+    for (int i = 0; i < MAP_N * MAP_N; i++) if (MAPS[g->map_id][i / MAP_N][i % MAP_N] == 'C') { if (g->map[i / MAP_N][i % MAP_N] == 'C') bits |= 1u << n; n++; }
+    return bits;
+}
+static void crates_in(Game* g, uint32_t bits) {
+    int n = 0;
+    for (int i = 0; i < MAP_N * MAP_N; i++) if (MAPS[g->map_id][i / MAP_N][i % MAP_N] == 'C') g->map[i / MAP_N][i % MAP_N] = (bits >> n++) & 1 ? 'C' : '.';
+}
+
+int game_snapshot(Game* g, int player, uint8_t* out) {
+    Out o = { out }; int me = soldier_of(g, player); Player* p = &g->p[me];
+    w8(&o, MSG_STATE); w8(&o, g->state); w8(&o, g->map_id | (g->level << 4)); w8(&o, me);
+    w16(&o, (int)(MAXF(0, g->time) * 10)); w8(&o, MINF(255, g->score[0])); w8(&o, MINF(255, g->score[1]));
+    w8(&o, (int)(g->nuke * 10)); w8(&o, (int)(g->door_reopen * 50)); w8(&o, g->ash);
+    uint32_t crates = crates_out(g); w16(&o, (int)(crates & 0xFFFF)); w16(&o, (int)(crates >> 16));
+    w16(&o, MINF(65535, p->money)); w8(&o, MINF(255, p->kills)); w8(&o, p->spawn_seq); w16(&o, p->events); p->events = 0;
+    for (int i = 0; i < SOLDIERS; i++) {
+        const Soldier* s = &g->s[i];
+        w16(&o, (int)(s->x * 2048)); w16(&o, (int)(s->y * 2048)); w16(&o, angle_out(s->angle)); w8(&o, MAXF(0, s->hp));
+        w8(&o, s->alive | (s->moving << 1) | ((s->slide > 0) << 2) | ((s->muzzle > 0) << 3) | ((int)clampf(s->respawn * 4, 0, 15) << 4));
+    }
+    uint8_t* count = o.p; w8(&o, 0);
+    for (int i = 0; i < MAX_FX; i++) {
+        const Fx* f = &g->fx[i];
+        if (f->kind == FX_NONE) continue;
+        (*count)++;
+        w8(&o, i | (f->kind << 4)); w8(&o, f->owner); w16(&o, (int)(clampf(f->x, 0, 24) * 2048)); w16(&o, (int)(clampf(f->y, 0, 24) * 2048));
+        w8(&o, (int)(f->z * 80)); w8(&o, (int)clampf(f->vx * 12, -127, 127)); w8(&o, (int)clampf(f->vy * 12, -127, 127));
+        w8(&o, (int)(f->t * 25)); w8(&o, (int)(f->life * 25));
+    }
+    return (int)(o.p - out);
+}
+
+void game_input(Game* g, int player, const uint8_t* data, int size) {
+    if (size != INPUT_SIZE || data[0] != MSG_INPUT || g->state != ST_PLAY) return;
+    In n = { data + 1, data + size }; int i = soldier_of(g, player), seq = r8(&n), flags = r8(&n);
+    float x = r16(&n) / 2048.0f, y = r16(&n) / 2048.0f, a = angle_in(r16(&n)); int b = r8(&n);
+    Soldier* s = &g->s[i];
+    if (seq == g->p[i].spawn_seq && s->alive && !solid(cell(g, (int)x, (int)y))) {
+        s->x = x; s->y = y; s->angle = wrap(clampf(a, -4, 4)); s->moving = flags & 1; s->slide = flags & 2 ? 0.25f : 0;
+        s->in_bunker = cell(g, (int)x, (int)y) == 'b';
+    }
+    for (int k = 0; k < 3; k++) if (b & (1 << k)) use_weapon(g, i, k);
+    if (b & 16) g->p[i].money += 300;
+    if (b & 32) g->p[i].money += 2000;
+}
+
+void game_start_client(Game* g) { g->net = NET_CLIENT; g->state = ST_LOBBY; }
+void game_set_linked(Game* g, bool linked) { g->linked = linked; if (!linked) g->state = ST_LOBBY; }
+bool game_is_playing(const Game* g) { return g->state == ST_PLAY; }
+void game_walk(Game* g, float forward, float side) { g->key_f = forward; g->key_s = side; }
+void game_button(Game* g, int b) { press_button(g, b); }
+
+void game_apply(Game* g, const uint8_t* data, int size) {
+    In n = { data, data + size };
+    if (size < 20 + SOLDIERS * 8 || size > SNAPSHOT_MAX || r8(&n) != MSG_STATE) return;
+    int state = r8(&n), pick = r8(&n), me = r8(&n) & 7;
+    if (state > ST_LOBBY || (pick & 15) >= MAP_COUNT) return;
+    bool started = state == ST_PLAY && g->state != ST_PLAY && g->state != ST_PAUSE, ended = state == ST_END && g->state != ST_END;
+    g->me = me; g->level = pick >> 4;
+    if (g->map_id != (pick & 15) || started) { g->map_id = pick & 15; start_match(g); g->p[me].spawn_seq = 0; started = true; }
+    g->time = r16(&n) / 10.0f; g->score[0] = r8(&n); g->score[1] = r8(&n);
+    g->nuke = r8(&n) / 10.0f; g->door_reopen = r8(&n) / 50.0f;
+    bool ash = r8(&n); if (ash != g->ash) { g->ash = ash; build_palette(g); }
+    uint32_t crates = (uint32_t)r16(&n); crates |= (uint32_t)r16(&n) << 16; crates_in(g, crates);
+    g->p[me].money = r16(&n); g->p[me].kills = r8(&n);
+    int seq = r8(&n), events = r16(&n); bool moved = started || seq != g->p[me].spawn_seq; g->p[me].spawn_seq = (uint8_t)seq;
+    for (int i = 0; i < SOLDIERS; i++) {
+        Soldier* s = &g->s[i];
+        float x = r16(&n) / 2048.0f, y = r16(&n) / 2048.0f, a = angle_in(r16(&n)); int hp = r8(&n), f = r8(&n);
+        g->net_x[i] = x; g->net_y[i] = y; g->net_a[i] = a;
+        s->hp = (int8_t)MINF(100, hp); s->alive = f & 1; s->respawn = (float)(f >> 4) / 4;
+        if (f & 8) s->muzzle = 0.08f;
+        if (i == me ? moved : fabsf(s->x - x) + fabsf(s->y - y) > 2) { s->x = x; s->y = y; s->angle = a; if (i == me) g->eye = 0.5f; }
+        if (i != me) { s->moving = f & 2; s->slide = f & 4 ? 0.3f : 0; }
+        s->in_bunker = cell(g, (int)s->x, (int)s->y) == 'b';
+    }
+    uint16_t seen = 0;
+    for (int c = MINF(MAX_FX, r8(&n)); c > 0; c--) {
+        int k = r8(&n), id = k & 15; if (id >= MAX_FX) return;
+        Fx* f = &g->fx[id]; bool fresh = f->kind != (k >> 4);
+        f->kind = (uint8_t)(k >> 4); f->owner = (uint8_t)(r8(&n) & 7); f->x = r16(&n) / 2048.0f; f->y = r16(&n) / 2048.0f;
+        f->z = r8(&n) / 80.0f; f->vx = (int8_t)r8(&n) / 12.0f; f->vy = (int8_t)r8(&n) / 12.0f; f->t = r8(&n) / 25.0f; f->life = MAXF(0.04f, r8(&n) / 25.0f);
+        if (fresh && f->kind == FX_BOOM) shake_from(g, f->x, f->y);
+        seen |= (uint16_t)(1 << id);
+    }
+    for (int i = 0; i < MAX_FX; i++) if (!(seen & (1 << i))) g->fx[i].kind = FX_NONE;
+    for (int e = 0; e <= EV_FLASH; e++) if (events & (1 << e)) local_event(g, e);
+    if (started) say(g, team_of(me) ? "KIRMIZI TAKIMDASIN" : "MAVİ TAKIMDASIN", team_of(me) ? C_RED : C_BLUE);
+    if (ended) end_match(g);
+    g->state = state;
+}
+
+void game_message(Game* g, uint8_t* out) {
+    const Soldier* s = &g->s[g->me]; Out o = { out };
+    w8(&o, MSG_INPUT); w8(&o, g->p[g->me].spawn_seq); w8(&o, s->moving | ((s->slide > 0) << 1));
+    w16(&o, (int)(s->x * 2048)); w16(&o, (int)(s->y * 2048)); w16(&o, angle_out(s->angle)); w8(&o, g->buttons);
+    g->buttons = 0;
+}
+
+/** Tarayıcıdaki oyun: kutudan gelen iki durumun arasını yumuşatarak doldurur */
+static void update_client(Game* g, float dt) {
+    g->time = MAXF(0, g->time - dt);
+    if (g->nuke > 0) g->nuke = MAXF(0.01f, g->nuke - dt);
+    if (g->door_reopen > 0) g->door_reopen = MAXF(0, g->door_reopen - dt);
+    g->door = g->nuke > 0 ? clampf(g->nuke / DOOR_TIME, 0, 1) : g->door_reopen > 0 ? 1 - MINF(1, g->door_reopen) : 1;
+    control_player(g, dt);
+    float k = MINF(1, dt * 14);
+    for (int i = 0; i < SOLDIERS; i++) {
+        Soldier* s = &g->s[i];
+        s->muzzle -= dt;
+        if (i == g->me) continue;
+        s->x += (g->net_x[i] - s->x) * k; s->y += (g->net_y[i] - s->y) * k; s->angle = wrap(s->angle + wrap(g->net_a[i] - s->angle) * k);
+        if (s->moving) s->walk += dt * 7;
+    }
+    for (int i = 0; i < MAX_FX; i++) {
+        Fx* f = &g->fx[i];
+        f->t = MINF(f->t + dt, f->life);
+        if (f->kind == FX_ROCKET) { f->x += f->vx * dt; f->y += f->vy * dt; }
+        if (f->kind == FX_PLANE_BOMB) f->z = 2.6f * (1 - f->t / f->life) + 0.1f;
+    }
+}
+
 void game_update(Game* g, float dt, bool down, int x, int y) {
     if (dt > 0.06f) dt = 0.06f;
-    if (g->state == ST_PLAY) { update_touch(g, dt, down, x, y); if (g->state == ST_PLAY) update_match(g, dt); }
+    if (g->net == NET_CLIENT) { if (g->state == ST_PLAY) update_client(g, dt); else g->menu_angle += dt * 0.25f; }
+    else if (g->state == ST_PLAY) { update_touch(g, dt, down, x, y); if (g->state == ST_PLAY) update_match(g, dt); }
     else {
         if (down && !g->was_down) menu_tap(g, x, y);
         g->menu_angle += dt * 0.25f;
@@ -597,7 +827,7 @@ void game_update(Game* g, float dt, bool down, int x, int y) {
     }
     g->was_down = down;
     g->flash = MAXF(0, g->flash - dt); g->shake = MAXF(0, g->shake - dt * 1.4f); g->hurt = MAXF(0, g->hurt - dt); g->msg_t -= dt;
-    float want = !g->s[0].alive ? 0.12f : g->s[0].slide > 0 ? 0.2f : 0.5f;
+    float want = !g->s[g->me].alive ? 0.12f : g->s[g->me].slide > 0 ? 0.2f : 0.5f;
     g->eye += (want - g->eye) * MINF(1, dt * 12);
     if (g->toast >= 0) { if ((g->toast_t += dt) > 3) g->toast = -1; }
     else if (g->toast_queue) { int id = 0; while (!(g->toast_queue & (1 << id))) id++; g->toast_queue &= (uint16_t)~(1 << id); g->toast = id; g->toast_t = 0; }
@@ -623,9 +853,9 @@ static void add_vis(Game* g, float x, float y, float size_w, float size_h, float
 }
 enum { VK_SOLDIER = 100 };
 
-void game_prepare(Game* g) {
-    Soldier* p = &g->s[0];
-    bool menu = g->state == ST_MENU || g->state == ST_ACH;
+HOT void game_prepare(Game* g) {
+    Soldier* p = &g->s[g->me];
+    bool menu = g->state == ST_MENU || g->state == ST_ACH || g->state == ST_LOBBY;
     g->cam_x = menu ? 12.5f + cosf(g->menu_angle) * 1.2f : p->x; g->cam_y = menu ? 6.5f : p->y;
     g->cam_a = menu ? g->menu_angle : p->angle;
     g->cam_cos = cosf(g->cam_a); g->cam_sin = sinf(g->cam_a);
@@ -667,7 +897,7 @@ void game_prepare(Game* g) {
     g->vis_count = 0;
     for (int i = 0; i < SOLDIERS; i++) {
         Soldier* s = &g->s[i];
-        if (!s->alive || (i == 0 && !menu)) continue;
+        if (!s->alive || (i == g->me && !menu)) continue;
         add_vis(g, s->x, s->y, 0.52f, s->slide > 0 ? 0.36f : 0.72f, 0, VK_SOLDIER, i);
     }
     for (int i = 0; i < MAX_FX; i++) {
@@ -687,13 +917,13 @@ void game_prepare(Game* g) {
 // ---- Şerit çizimi --------------------------------------------------------------------------
 typedef struct { const Game* g; uint16_t* out; int y0, y1; } Band;
 
-static void rect(const Band* b, int x, int y, int w, int h, int color) {
+HOT static void rect(const Band* b, int x, int y, int w, int h, int color) {
     int y2 = MINF(y + h, b->y1), x2 = MINF(x + w, SCR_W);
     uint16_t c = b->g->pal[color][0];
     for (int yy = MAXF(y, b->y0); yy < y2; yy++) for (int xx = MAXF(x, 0); xx < x2; xx++) b->out[(yy - b->y0) * SCR_W + xx] = c;
 }
 /** Alttaki görüntüyü yarı karartır; saydam panel etkisi verir */
-static void dim(const Band* b, int x, int y, int w, int h) {
+HOT static void dim(const Band* b, int x, int y, int w, int h) {
     int y2 = MINF(y + h, b->y1), x2 = MINF(x + w, SCR_W);
     for (int yy = MAXF(y, b->y0); yy < y2; yy++) for (int xx = MAXF(x, 0); xx < x2; xx++) {
         uint16_t* p = &b->out[(yy - b->y0) * SCR_W + xx];
@@ -736,7 +966,7 @@ static void text(const Band* b, int x, int y, const char* s, int size, int color
 static void text_c(const Band* b, int cx, int y, const char* s, int size, int color) { text(b, cx - text_w(s, size) / 2, y, s, size, color); }
 
 /** Nesnenin (u,v) noktasındaki rengi; 0 saydam. u,v 0..255 */
-static int sprite_color(const Game* g, const Vis* v, int u, int w) {
+HOT static int sprite_color(const Game* g, const Vis* v, int u, int w) {
     if (v->kind == VK_SOLDIER) {
         const Soldier* s = &g->s[v->id];
         int x = u >> 4, y = w * 22 >> 8;
@@ -774,7 +1004,7 @@ static int sprite_color(const Game* g, const Vis* v, int u, int w) {
     }
 }
 
-static void draw_world(const Band* b) {
+HOT static void draw_world(const Band* b) {
     const Game* g = b->g;
     uint16_t* out = b->out;
     // Gökyüzü ve zemin: satır satır
@@ -851,13 +1081,14 @@ static void draw_mushroom(const Band* b) {
 }
 
 static void draw_hud(const Band* b) {
-    const Game* g = b->g; const Soldier* p = &g->s[0];
+    const Game* g = b->g; const Soldier* p = &g->s[g->me];
+    const int money = g->p[g->me].money;
     char t[40], *q;
     // Silah
     if (p->alive && p->slide <= 0) {
         int gx = 176, gy = 192 + (int)(p->moving ? sinf(p->walk * 0.5f) * 4 : 0) + (p->muzzle > 0 ? 5 : 0);
         if (p->muzzle > 0) { circle(b, gx - 5, gy - 6, 11, C_ORANGE, true); circle(b, gx - 5, gy - 6, 6, C_FIRE, true); }
-        rect(b, gx - 9, gy, 9, 50, C_GUN); rect(b, gx - 6, gy - 6, 3, 8, C_BLACK); rect(b, gx - 13, gy + 16, 22, 40, C_GREY); rect(b, gx - 10, gy + 20, 4, 30, C_BLUE);
+        rect(b, gx - 9, gy, 9, 50, C_GUN); rect(b, gx - 6, gy - 6, 3, 8, C_BLACK); rect(b, gx - 13, gy + 16, 22, 40, C_GREY); rect(b, gx - 10, gy + 20, 4, 30, team_of(g->me) ? C_RED : C_BLUE);
         rect(b, gx + 4, gy + 30, 18, 26, C_SKIN);
     }
     // Nişangah
@@ -868,20 +1099,19 @@ static void draw_hud(const Band* b) {
     put_int(t, g->score[1]); text_c(b, 206, 5, t, 2, C_RED);
     int left = (int)g->time; q = put_int(t, left / 60); *q++ = ':'; *q++ = (char)('0' + left % 60 / 10); *q++ = (char)('0' + left % 60 % 10); *q = 0;
     text_c(b, 160, 5, t, 2, C_WHITE);
-    q = put_int(t, g->money); put_str(q, "$"); text(b, 6, 6, t, 2, C_YELLOW);
+    q = put_int(t, money); put_str(q, "$"); text(b, 6, 6, t, 2, C_YELLOW);
     // Can
     rect(b, 6, 26, 74, 9, C_BLACK); rect(b, 8, 28, 70 * MAXF(0, p->hp) / 100, 5, p->hp > 35 ? C_GREEN : C_RED);
     // Duraklat
-    dim(b, 288, 0, 32, 26); rect(b, 298, 6, 4, 14, C_WHITE); rect(b, 306, 6, 4, 14, C_WHITE);
+    if (g->net != NET_CLIENT) { dim(b, 288, 0, 32, 26); rect(b, 298, 6, 4, 14, C_WHITE); rect(b, 306, 6, 4, 14, C_WHITE); }
     // Yön çubuğu
     circle(b, STICK_X, STICK_Y, STICK_R, C_WHITE, false);
-    circle(b, STICK_X + (int)(g->stick_x * 28), STICK_Y + (int)(g->stick_y * 28), 14, C_WHITE, true);
+    circle(b, STICK_X + (int)((g->stick_x + g->key_s) * 28), STICK_Y + (int)((g->stick_y - g->key_f) * 28), 14, C_WHITE, true);
     // Düğmeler
     static const char* const NAME[4] = { "ROKET", "UÇAK", "NÜKLEER", "KAY" };
     static const char* const COST[3] = { "100$", "500$", "2500$" };
-    static const int PRICE[3] = { PRICE_SMALL, PRICE_AIR, PRICE_NUKE };
     for (int i = 0; i < 4; i++) {
-        int y = BTN_Y + i * BTN_STEP; bool ok = i == 3 || g->money >= PRICE[i];
+        int y = BTN_Y + i * BTN_STEP; bool ok = i == 3 || money >= PRICE[i];
         dim(b, BTN_X, y, BTN_W, BTN_H);
         frame(b, BTN_X, y, BTN_W, BTN_H, ok ? (i == 0 ? C_ORANGE : i == 1 ? C_GREEN : i == 2 ? C_YELLOW : C_BLUE) : C_GREY);
         text_c(b, BTN_X + BTN_W / 2, y + (i == 3 ? 13 : 9), NAME[i], i == 3 ? 2 : 1, ok ? C_WHITE : C_CONC2);
@@ -919,7 +1149,7 @@ static void draw_menu(const Band* b) {
     text_c(b, 160, 10, "NÜKLEER SAVAŞI", 3, C_YELLOW);
     q = put_str(t, "GALİBİYET "); q = put_int(q, g->save.wins); q = put_str(q, "   REKOR "); put_int(q, g->save.best_kills);
     text_c(b, 160, 50, t, 1, C_WHITE);
-    button(b, 90, 78, 140, 40, "OYNA", 3, C_GREEN_D);
+    button(b, 40, 78, 116, 40, "OYNA", 3, C_GREEN_D); button(b, 164, 78, 116, 40, "BİRLİKTE", 2, C_ORANGE);
     const char* rows[2] = { MAP_NAME[g->map_id], LEVEL_NAME[g->level] };
     for (int i = 0; i < 2; i++) {
         int y = 124 + i * 36;
@@ -927,6 +1157,26 @@ static void draw_menu(const Band* b) {
         text(b, 50, y + 9, "<", 2, C_YELLOW); text(b, 260, y + 9, ">", 2, C_YELLOW); text_c(b, 160, y + 9, rows[i], 2, C_WHITE);
     }
     button(b, 40, 198, 116, 34, "BAŞARIM", 2, C_BLUE_D); button(b, 164, 198, 116, 34, "ÇIKIŞ", 2, C_RED_D);
+}
+static void draw_lobby(const Band* b) {
+    const Game* g = b->g; char t[40]; int n = 1;
+    for (int i = 0; i < MAX_REMOTE; i++) n += g->joined[i];
+    dim(b, 0, 0, 320, 240); dim(b, 0, 0, 320, 240);
+    if (g->net == NET_CLIENT) {
+        text_c(b, 160, 50, "NÜKLEER SAVAŞI", 3, C_YELLOW);
+        text_c(b, 160, 110, g->linked ? "ODADASIN!" : "BAĞLANIYOR...", 3, g->linked ? C_GREEN : C_WHITE);
+        if (g->linked) text_c(b, 160, 150, "KUTUDA BAŞLAT'A BASILINCA BAŞLAR", 1, C_WHITE);
+        return;
+    }
+    text_c(b, 160, 8, "BİRLİKTE OYNA", 3, C_YELLOW);
+    text_c(b, 160, 42, "AYNI WI-FI'DEKİ TABLET VEYA PC'DE CHROME'A YAZ:", 1, C_WHITE);
+    rect(b, 20, 56, 280, 32, C_PANEL); frame(b, 20, 56, 280, 32, C_YELLOW);
+    text_c(b, 160, 65, g->address[0] ? g->address : "WI-FI BAĞLI DEĞİL", 2, g->address[0] ? C_GREEN : C_RED);
+    put_str(put_int(put_str(t, "OYUNCU: "), n), "/4"); text_c(b, 160, 100, t, 3, C_WHITE);
+    text_c(b, 160, 130, "BOŞ YERLERİ BOTLAR DOLDURUR", 1, C_WHITE);
+    rect(b, 40, 150, 240, 34, C_PANEL); frame(b, 40, 150, 240, 34, g->versus ? C_RED : C_BLUE);
+    text_c(b, 160, 160, g->versus ? "KARŞI KARŞIYA" : "AYNI TAKIM", 2, C_WHITE);
+    button(b, 40, 194, 116, 38, "GERİ", 2, C_RED_D); button(b, 164, 194, 116, 38, "BAŞLAT", 2, C_GREEN_D);
 }
 static void draw_ach(const Band* b) {
     const Game* g = b->g; int n = 0; char t[24], *q;
@@ -942,12 +1192,13 @@ static void draw_ach(const Band* b) {
     text_c(b, 160, 228, "GERİ DÖNMEK İÇİN DOKUN", 1, C_WHITE);
 }
 static void draw_end(const Band* b) {
-    const Game* g = b->g; char t[40], *q; int a = g->score[0], r = g->score[1];
+    const Game* g = b->g; char t[40], *q; int a = g->score[0], r = g->score[1], won = team_of(g->me) ? r - a : a - r;
     dim(b, 0, 0, 320, 240); dim(b, 0, 0, 320, 240);
-    text_c(b, 160, 22, a > r ? "ZAFER!" : a < r ? "KAYBETTİN" : "BERABERE", 5 - (a < r) - (a == r), a > r ? C_YELLOW : a < r ? C_RED : C_WHITE);
+    text_c(b, 160, 22, won > 0 ? "ZAFER!" : won < 0 ? "KAYBETTİN" : "BERABERE", won > 0 ? 5 : 4, won > 0 ? C_YELLOW : won < 0 ? C_RED : C_WHITE);
     put_int(t, a); text_c(b, 100, 78, t, 5, C_BLUE); text_c(b, 160, 88, "-", 3, C_WHITE); put_int(t, r); text_c(b, 220, 78, t, 5, C_RED);
-    q = put_str(t, "SENİN ELEMEN: "); put_int(q, g->kills); text_c(b, 160, 132, t, 2, C_WHITE);
+    q = put_str(t, "SENİN ELEMEN: "); put_int(q, g->p[g->me].kills); text_c(b, 160, 132, t, 2, C_WHITE);
     if (g->show_new_best) text_c(b, 160, 158, "YENİ REKOR!", 2, C_GREEN);
+    if (g->net == NET_CLIENT) { text_c(b, 160, 200, "YENİ MAÇ KUTUDAN BAŞLAR", 1, C_WHITE); return; }
     button(b, 30, 188, 126, 42, "TEKRAR", 2, C_GREEN_D); button(b, 164, 188, 126, 42, "MENÜ", 2, C_BLUE_D);
 }
 static void draw_toast(const Band* b) {
@@ -971,10 +1222,12 @@ void game_render(Game* g, uint16_t* out, int y0, int y1) {
         case ST_PLAY: draw_hud(&b); break;
         case ST_PAUSE:
             dim(&b, 0, 0, 320, 240); text_c(&b, 160, 44, "DURAKLADI", 4, C_YELLOW);
+            if (g->net == NET_CLIENT) break;
             button(&b, 80, 90, 160, 42, "DEVAM", 2, C_GREEN_D); button(&b, 80, 142, 160, 42, "MENÜ", 2, C_RED_D);
             if (g->fps) { char t[12]; put_str(put_int(t, g->fps), " FPS"); text_c(&b, 160, 200, t, 1, C_WHITE); }
             break;
         case ST_END: draw_end(&b); break;
+        case ST_LOBBY: draw_lobby(&b); break;
         default: break;
     }
     if (g->toast >= 0) draw_toast(&b);

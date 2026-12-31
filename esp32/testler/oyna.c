@@ -15,7 +15,7 @@ static void shot(Game* g, const char* dir, const char* name) {
     fclose(f);
 }
 static void tap(Game* g, int x, int y) { game_update(g, .03f, false, 0, 0); game_update(g, .03f, true, x, y); game_update(g, .03f, false, 0, 0); }
-static Game* begin(int map, int level) { SaveData s = {0}; Game* g = game_create(&s, 77 + map, false); g->map_id = map; g->level = level; tap(g, 160, 95); return g; }
+static Game* begin(int map, int level) { SaveData s = {0}; Game* g = game_create(&s, 77 + map, false); g->map_id = map; g->level = level; tap(g, 100, 95); return g; }
 int main(int argc, char** argv) {
     const char* d = argc > 1 ? argv[1] : ".";
     printf("Game yapisi: %zu bayt\n", sizeof(Game));
@@ -25,7 +25,7 @@ int main(int argc, char** argv) {
     tap(g, 250, 140); check(g->map_id == 1, "harita secimi");
     tap(g, 250, 175); check(g->level == 2, "zorluk secimi");
     tap(g, 100, 215); check(g->state == ST_ACH, "basarim sayfasi"); shot(g, d, "2_basarim"); tap(g, 10, 10);
-    tap(g, 160, 95); check(g->state == ST_PLAY, "oyna");
+    tap(g, 100, 95); check(g->state == ST_PLAY, "oyna");
     game_destroy(g);
     for (int m = 0; m < 3; m++) { // haritalar: her yer ulasilabilir, mac biter
         g = begin(m, m); char n[20]; snprintf(n, 20, "3_harita%d", m);
@@ -63,9 +63,9 @@ int main(int argc, char** argv) {
     // Vurma, roket, ucak
     g = begin(0, 0); for (int i = 1; i < SOLDIERS; i++) { g->s[i].alive = false; g->s[i].respawn = 99; }
     Soldier *p = &g->s[0], *e = &g->s[5]; p->x = 10.5f; p->y = 8.5f; p->angle = 0; e->alive = true; e->hp = 100; e->x = 14.5f; e->y = 8.5f; e->think = 99;
-    g->money = 5000; game_update(g, .03f, false, 0, 0); shot(g, d, "4_dusman");
+    g->p[0].money = 5000; game_update(g, .03f, false, 0, 0); shot(g, d, "4_dusman");
     for (int i = 0; i < 80 && e->alive; i++) game_update(g, .03f, false, 0, 0);
-    check(!e->alive && g->kills == 1, "tufekle eleme");
+    check(!e->alive && g->p[0].kills == 1, "tufekle eleme");
     e->alive = true; e->hp = 100; e->x = 15.5f; e->y = 8.5f; p->fire_cd = 99; tap(g, 290, 75);
     for (int i = 0; i < 40 && e->alive; i++) { game_update(g, .03f, false, 0, 0); if (i == 13) shot(g, d, "8_roket"); }
     check(!e->alive && (g->save.achievements & (1 << A_BOMB)), "roketle eleme");
@@ -73,6 +73,31 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 80 && e->alive; i++) { e->x = 15.5f; e->y = 8.5f; game_update(g, .03f, false, 0, 0); if (i == 28) shot(g, d, "8_ucak"); }
     check(!e->alive && (g->save.achievements & (1 << A_AIR)), "ucakla eleme"); shot(g, d, "8_radyasyon");
     tap(g, 290, 165); check(g->nuke > 24, "nukleer atildi");
+    game_destroy(g);
+    // Cok oyunculu: kutu + iki bagli oyuncu, mesajlar bellekten gecer
+    g = game_create(&s, 9, false); g->level = 0; tap(g, 220, 95); check(g->state == ST_LOBBY && game_is_host(g), "oda acildi");
+    tap(g, 160, 165); check(g->versus, "karsi karsiya secildi"); game_set_address(g, "192.168.1.20"); 
+    Game* c[2]; int id[2]; uint8_t b[SNAPSHOT_MAX]; int big = 0;
+    for (int i = 0; i < 2; i++) { c[i] = game_create(&s, 30 + i, false); game_start_client(c[i]); game_set_linked(c[i], true); id[i] = game_join(g); check(id[i] == i, "odaya girdi"); }
+    shot(g, d, "a_oda"); shot(c[0], d, "b_bekleme"); tap(g, 220, 210); check(g->state == ST_PLAY, "kutu baslatti");
+    for (int t = 0; t < 3000 && g->state == ST_PLAY; t++) {
+        game_update(g, .03f, false, 0, 0);
+        for (int i = 0; i < 2; i++) {
+            if (t % 2 == 0) { int n = game_snapshot(g, id[i], b); big = n > big ? n : big; game_apply(c[i], b, n); }
+            game_walk(c[i], 1, (t / 40 + i) % 3 - 1); game_turn(c[i], ((t / 30) % 3 - 1) * .05f);
+            game_update(c[i], .03f, false, 0, 0);
+            if (t == 100) game_button(c[i], 0);
+            game_message(c[i], b); game_input(g, id[i], b, INPUT_SIZE);
+        }
+        if (t == 30) { check(c[0]->me == 4 && c[1]->me == 1, "karsi takimlar"); shot(c[0], d, "c_kirmizi"); check(dist2d(c[0]->s[4].x - g->s[4].x, c[0]->s[4].y - g->s[4].y) < .5f, "yer iki tarafta ayni"); }
+        if (t == 101) { bool rocket = false; for (int k = 0; k < MAX_FX; k++) rocket |= g->fx[k].kind == FX_ROCKET || g->fx[k].kind == FX_BOOM; check(rocket, "uzaktaki oyuncunun roketi"); }
+        if (t == 1500) { check(c[0]->score[0] == g->score[0] || c[0]->score[0] + 1 >= g->score[0], "skor ayni"); g->p[4].money = 2500; int n = game_snapshot(g, 0, b); game_apply(c[0], b, n); if (!g->s[4].alive) { g->s[4].alive = true; g->s[4].hp = 100; c[0]->s[4].alive = true; } game_button(c[0], 2); game_message(c[0], b); game_input(g, 0, b, INPUT_SIZE); check(g->nuke > 24, "uzaktaki oyuncu nukleer atti"); }
+        if (t == 2400) { check(g->ash && c[0]->ash && c[1]->ash, "patlama iki ekranda"); game_leave(g, 1); }
+    }
+    printf("  en buyuk mesaj %d bayt, skor %d-%d\n", big, g->score[0], g->score[1]); check(big + 8 <= SNAPSHOT_MAX, "mesaj sigiyor");
+    for (int i = 0; i < 20000; i++) { for (int k = 0; k < (int)sizeof b; k++) b[k] = (uint8_t)rand(); b[0] = i & 1 ? MSG_STATE : MSG_INPUT; b[1] %= 6; b[2] %= 3; if (i & 1) { game_apply(c[1], b, sizeof b); game_update(c[1], .03f, false, 0, 0); if (i % 200 == 1) shot(c[1], d, "son"); } else { game_input(g, 0, b, INPUT_SIZE); game_update(g, .03f, false, 0, 0); } }
+    check(true, "bozuk mesajlar cokertmiyor");
+    for (int i = 0; i < 2; i++) game_destroy(c[i]);
     game_destroy(g);
     printf("%s\n", fails ? "SONUC: HATA VAR" : "SONUC: HEPSI GECTI"); return fails;
 }
