@@ -8,7 +8,8 @@ typedef struct { uint32_t offset; uint16_t w, h; } Image;
 static const uint8_t* assets;
 void game_set_assets(const uint8_t* data) { assets = data; }
 static const char *wifi_name = "", *wifi_password = "";
-void game_set_wifi(const char* name, const char* password) { wifi_name = name; wifi_password = password; }
+void game_set_wifi(const char* name, const char* password) { wifi_name = name; wifi_password = password; } // şifre boşsa: evdeki ağdayız
+bool game_own_wifi(void) { return *wifi_password; }
 static const char* note = "";
 void game_set_note(const char* text) { note = text; } // menünün altında görünen uyarı
 const int CALIBRATION[3][2] = { { 30, 30 }, { 290, 120 }, { 100, 210 } };

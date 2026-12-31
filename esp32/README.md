@@ -5,7 +5,7 @@ ESP32 sürümü üç şekilde kurulur. İlk ikisi [siteden](https://serefturance
 | Sürüm | Ne olur | Klasör |
 |---|---|---|
 | Tactility + oyun (`NukleerSavasi_Tactility.bin`) | Tactility'nin içinde yerleşik uygulama. Resimler yarı boydadır. | `tactility/` |
-| Yalnız oyun (`NukleerSavasi_ESP32.bin`) | Kutu doğrudan oyunla açılır, kendi Wi-Fi ağını kurar. | `firmware/` |
+| Yalnız oyun (`NukleerSavasi_ESP32.bin`) | Kutu doğrudan oyunla açılır. İlk açılışta Wi-Fi ağlarını tarar, seçtiğin ev ağına bağlanır; ağ seçilmezse kendi ağını kurar. | `firmware/` |
 | Uygulama paketi (`.app`) | Karttaki yazılıma dokunmaz, SD karta kurulur. Eski, sade görüntü. | bu klasör |
 
 İlk iki sürümde görüntüler orijinal oyunun modellerinden çekilir (`tests/esp32_resim.gd`), `araclar/veri_uret.py` tek dosyaya paketler, `main/Source/hd.h` çizer. BİRLİKTE'de gerçek arkadaşın üstünde sarı ok ve uzaklık görünür.
@@ -19,12 +19,12 @@ Var olanlar: 4'e 4 maç (3 dakika), 3 harita, 3 bot zorluğu, roket (100 $), uç
 
 ## Birlikte oynama
 1. Kutuda oyunu aç, **BİRLİKTE**'ye bas. Ekranda bir adres çıkar (örneğin `192.168.1.20`).
-2. Aynı Wi-Fi'deki tablet veya PC'de herhangi bir tarayıcıyı aç, adresi başına `http://` koyarak yaz. Bir şey kurulmaz. Yalnız oyun sürümünde önce kutunun kendi Wi-Fi ağına bağlan; tablet "internet yok" derse bağlı kal.
+2. Aynı Wi-Fi'deki tablet veya PC'de herhangi bir tarayıcıyı aç, adresi başına `http://` koyarak yaz. Bir şey kurulmaz. Yalnız oyun sürümünde **WI-FI'SİZ** seçtiysen önce kutunun kendi Wi-Fi ağına bağlan; tablet "internet yok" derse bağlı kal.
 3. Kutuda AYNI TAKIM veya KARŞI KARŞIYA'yı seç, **BAŞLAT**'a bas. Boş yerleri botlar doldurur.
 
 PC'de WASD, fare, 1-2-3 (bombalar), Shift (kay) ve Boşluk (zıpla) kullanılır.
 
-Android, Windows, macOS ve Linux'taki Godot sürümü (3.3) de aynı odaya girer: **ÇOK OYUNCULU > ESP32 KUTUSUNA BAĞLAN**. O cihaz maçı kendi çözünürlüğünde, orijinal modellerle çizer (`scripts/box/`). Denemesi: `tests/kutu_test.gd`. İnternetteki 6 haneli odalar ayrıdır.
+Android, Windows, macOS ve Linux'taki Godot sürümü (3.4) de aynı odaya girer: aynı Wi-Fi'de **ÇOK OYUNCULU**'ya girip kutunun 6 haneli kodunu yaz. Kod, kutunun adresinin son iki sayısıdır (192.168.1.10 → 1 x 256 + 10 → 000266); ilk iki sayıyı cihaz kendi adresinden alır. O cihaz maçı kendi çözünürlüğünde, orijinal modellerle çizer (`scripts/box/`). Denemesi: `tests/kutu_test.gd`. İnternetteki 6 haneli odalar ayrıdır.
 
 ## Kontroller (kutu)
 Ekran aynı anda tek dokunuş algılar. Bu yüzden asker düşmanı görünce kendisi ateş eder.

@@ -32,7 +32,11 @@ func _ready() -> void:
 	RenderingServer.render_loop_enabled = false
 	Engine.max_fps = 60
 	var a: PackedStringArray = OS.get_cmdline_user_args()
-	BoxMatch.address = a[0]
+	BoxMatch.targets = ["127.0.0.2", a[0]]  # ilki yanlış adres: sıradakine geçmeli
+	var mine: PackedStringArray = ["127.0.0.1", "fe80:0:0:0:1:2:3:4", "100.70.1.2", "192.168.1.35", "10.20.3.4"]
+	check(BoxMatch.find_box("000266", mine) == PackedStringArray(["192.168.1.10", "10.20.1.10"]), "koddan adres bulundu")
+	check(BoxMatch.find_box("001025", ["192.168.4.2"]) == PackedStringArray(["192.168.4.1"]), "kutunun kendi agi")
+	check(BoxMatch.is_box_code("065535") and not BoxMatch.is_box_code("100000"), "internet kodu kutu sanilmiyor")
 	var g: BoxMatch = (load("res://scenes/box.tscn") as PackedScene).instantiate()
 	add_child(g)
 	check(await until(func() -> bool: return g.linked, 8.0), "kutuya baglandi")

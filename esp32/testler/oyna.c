@@ -21,6 +21,48 @@ static void shot(Game* g, const char* dir, const char* name) {
 }
 static void tap(Game* g, int x, int y) { game_update(g, .03f, false, 0, 0); game_update(g, .03f, true, x, y); game_update(g, .03f, false, 0, 0); }
 static Game* begin(int map, int level) { SaveData s = {0}; Game* g = game_create(&s, 77 + map, false); g->map_id = map; g->level = level; tap(g, 100, 95); return g; }
+#if defined(HD) && !defined(HD_KUCUK)
+static void wshot(Game* g, WifiScreen* u, const char* dir, const char* name) {
+    for (int y = 0; y < SCR_H; y += 20) game_render_wifi(g, fb + y * SCR_W, y, y + 20, u);
+    char p[300]; snprintf(p, sizeof p, "%s/%s.ppm", dir, name);
+    FILE* f = fopen(p, "wb"); fprintf(f, "P6 320 240 255\n");
+    for (int i = 0; i < SCR_W * SCR_H; i++) { int c = fb[i]; fputc((c >> 11) * 255 / 31, f); fputc(((c >> 5) & 63) * 255 / 63, f); fputc((c & 31) * 255 / 31, f); }
+    fclose(f);
+}
+static int wtap(WifiScreen* u, Box r) { wifi_screen_touch(u, true, r.x + r.w / 2, r.y + r.h / 2); return wifi_screen_touch(u, false, 0, 0); }
+static int type_text(WifiScreen* u, const char* s) { // her harfi bulup düğmesine basar
+    int missing = 0;
+    for (; *s; s++) {
+        if (*s == ' ') { wtap(u, PASS_SPACE); continue; }
+        bool found = false;
+        for (int k = 0; k < 3 && !found; k++) for (int r = 0; r < 4 && !found; r++) { const char* q = strchr(KEYS[k][r], *s); if (q) { while (u->keys != k) wtap(u, PASS_CASE); wtap(u, key_box(KEYS[k][r], r, (int)(q - KEYS[k][r]))); found = true; } }
+        missing += !found;
+    }
+    return missing;
+}
+static void wifi_test(const char* d) {
+    SaveData s = {0}; Game* g = game_create(&s, 5, false); WifiScreen u = {0}; u.message = "";
+    const char* names[7] = { "Superonline_WiFi_5G", "TurkTelekom_T4K2A", "Cok Uzun Isimli Bir Kablosuz Ag 1", "Misafir", "Çağrı Evi", "Komsu", "Son" };
+    for (int i = 0; i < 7; i++) { strncpy(u.nets[i].ssid, names[i], 32); u.nets[i].rssi = (int8_t)(-45 - i * 8); u.nets[i].locked = i != 3; } u.count = 7;
+    wshot(g, &u, d, "w_liste");
+    check(wtap(&u, LIST_SCAN) == WIFI_SCAN && wtap(&u, LIST_BACK) == WIFI_SKIP, "Wi-Fi: tara ve gec dugmeleri");
+    wtap(&u, LIST_NEXT); check(u.page == 1, "Wi-Fi: diger aglar"); wtap(&u, LIST_NEXT); check(u.page == 0, "Wi-Fi: basa doner");
+    check(wtap(&u, row_box(3)) == WIFI_CONNECT && !strcmp(u.ssid, "Misafir") && !u.typing, "Wi-Fi: sifresiz ag dogrudan baglanir");
+    wtap(&u, row_box(1)); check(u.typing && !strcmp(u.ssid, names[1]), "Wi-Fi: sifre ekrani");
+    type_text(&u, "kisa"); check(wtap(&u, PASS_OK) == WIFI_NOTHING && *u.message, "Wi-Fi: kisa sifre reddedilir");
+    for (int i = 0; i < 6; i++) wtap(&u, PASS_DEL);
+    char all[96]; for (int i = 0; i < 95; i++) all[i] = (char)(32 + i); all[95] = 0;
+    char half[49]; memcpy(half, all, 48); half[48] = 0;
+    int missing = type_text(&u, half); check(!missing && !strcmp(u.password, half), "Wi-Fi: klavye 1. yari");
+    u.password[0] = 0; missing = type_text(&u, all + 48); check(!missing && !strcmp(u.password, all + 48), "Wi-Fi: klavye 2. yari");
+    u.password[0] = 0; u.keys = 0; type_text(&u, "Evim_2024!kedi"); wtap(&u, PASS_CASE); wshot(g, &u, d, "w_sifre");
+    check(wtap(&u, PASS_OK) == WIFI_CONNECT && !strcmp(u.password, "Evim_2024!kedi"), "Wi-Fi: baglan");
+    char c[8]; check(room_code("192.168.1.10", c) && !strcmp(c, "000266") && room_code("192.168.4.1:80", c) && !strcmp(c, "001025") && !room_code("", c), "oyun kodu");
+    game_set_wifi("Superonline_WiFi_5G", ""); g->net = NET_HOST; g->state = ST_LOBBY; shot(g, d, "w_oda0"); game_set_address(g, "192.168.1.10"); shot(g, d, "w_oda");
+    game_set_wifi("NUKLEER-A7", "12345678"); game_set_address(g, "192.168.4.1"); shot(g, d, "w_oda_kendi");
+    tap(g, 270, 18); check(game_take_wifi(g) && !game_take_wifi(g), "WI-FI dugmesi"); game_destroy(g);
+}
+#endif
 int main(int argc, char** argv) {
 #ifdef HD
     { FILE* f = fopen(VERI, "rb"); static uint8_t data[4 << 20]; check(f && fread(data, 1, sizeof data, f) > 1000, "veri.bin"); fclose(f); game_set_assets(data); }
@@ -82,6 +124,9 @@ int main(int argc, char** argv) {
     check(!e->alive && (g->save.achievements & (1 << A_AIR)), "ucakla eleme"); shot(g, d, "8_radyasyon");
     tap(g, 290, 165); check(g->nuke > 24, "nukleer atildi");
     game_destroy(g);
+#if defined(HD) && !defined(HD_KUCUK)
+    wifi_test(d);
+#endif
     { Game* z = game_create(&s, 4, false); start_match(z); z->state = ST_PLAY; game_update(z, .03f, false, 0, 0); game_update(z, .03f, true, 230, 210); check(z->s[z->me].jump > 0, "ZIPLA dugmesi"); game_update(z, .1f, false, 0, 0); game_update(z, .1f, false, 0, 0); game_update(z, .1f, false, 0, 0); game_update(z, .1f, false, 0, 0); shot(z, d, "z_zipla"); game_destroy(z); }
     // Cok oyunculu: kutu + iki bagli oyuncu, mesajlar bellekten gecer
     g = game_create(&s, 9, false); g->level = 0; tap(g, 220, 95); check(g->state == ST_LOBBY && game_is_host(g), "oda acildi");

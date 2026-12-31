@@ -285,10 +285,10 @@ static bool serve_socket(Net* n, Conn* c, uint32_t now) {
 }
 
 /** Kutunun ağdaki adresi: paket göndermeden, dışarı giden yolun adresi sorulur */
-#if defined(HD) && !defined(HD_KUCUK)
-static void update_address(Net* n) { game_set_address(n->game, "192.168.4.1"); } // kutunun kendi ağındaki sabit adresi
-#else
 static void update_address(Net* n) {
+#if defined(HD) && !defined(HD_KUCUK)
+    if (game_own_wifi()) { game_set_address(n->game, "192.168.4.1"); return; } // kutunun kendi ağındaki sabit adresi
+#endif
     char text[28] = "";
     const int fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (fd >= 0) {
@@ -306,7 +306,6 @@ static void update_address(Net* n) {
     game_set_address(n->game, text);
 }
 
-#endif
 
 static int listen_on(int port) {
     const int fd = socket(AF_INET, SOCK_STREAM, 0);

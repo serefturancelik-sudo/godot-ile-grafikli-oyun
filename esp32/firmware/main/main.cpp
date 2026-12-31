@@ -148,6 +148,7 @@ static void send_band(int y, uint16_t* buffer) {
 // ---- Çizim: iki çekirdek şeritleri paylaşır ----------------------------------------------------
 static Game* game;
 static int calibration_step = -1; // -1: oyun, 0-2: dokunma ayarı
+static WifiScreen* wifi_screen;   // doluysa oyun yerine Wi-Fi ekranı çizilir
 static std::atomic<int> next_row;
 static TaskHandle_t helper, main_task;
 
@@ -157,6 +158,7 @@ static void draw_bands() {
         uint16_t* buffer;
         xQueueReceive(free_buffers, &buffer, portMAX_DELAY);
         if (calibration_step >= 0) game_render_calibration(game, buffer, y, y + BAND, calibration_step);
+        else if (wifi_screen) game_render_wifi(game, buffer, y, y + BAND, wifi_screen);
         else game_render(game, buffer, y, y + BAND);
         send_band(y, buffer);
     }
@@ -281,13 +283,25 @@ static void calibrate() {
     }
 }
 
-// ---- Wi-Fi: kutu kendi ağını açar, yalnız oda açıkken ------------------------------------------
+// ---- Wi-Fi: evdeki ağa bağlanır; ağ seçilmediyse kutu kendi ağını açar. Yalnız gerektiğinde açıktır ----
 static char wifi_name[16], wifi_password[12];
+static struct Home { uint8_t mode; char ssid[33], password[65]; } home; // mode 0: sorulmadı, 1: ev ağı, 2: kutunun kendi ağı
 static bool wifi_on, wifi_ready;
+static std::atomic<bool> home_linked, home_wanted;
+static std::atomic<int> home_reason;
 
-static bool open_wifi() {
+static void wifi_event(void*, esp_event_base_t base, int32_t id, void* data) {
+    if (base == IP_EVENT) { home_linked = true; return; }
+    if (id != WIFI_EVENT_STA_DISCONNECTED) return;
+    home_linked = false;
+    home_reason = static_cast<wifi_event_sta_disconnected_t*>(data)->reason;
+    if (home_wanted) esp_wifi_connect();
+}
+static bool start_wifi(wifi_mode_t mode) {
     if (!wifi_ready) {
-        if (esp_netif_init() != ESP_OK || esp_event_loop_create_default() != ESP_OK || !esp_netif_create_default_wifi_ap()) return false;
+        if (esp_netif_init() != ESP_OK || esp_event_loop_create_default() != ESP_OK || !esp_netif_create_default_wifi_ap() || !esp_netif_create_default_wifi_sta()) return false;
+        esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, wifi_event, nullptr);
+        esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, nullptr);
         wifi_ready = true;
     }
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
@@ -298,16 +312,113 @@ static bool open_wifi() {
     config.ap.max_connection = 4;
     config.ap.channel = 6;
     config.ap.authmode = WIFI_AUTH_WPA2_PSK;
-    if (esp_wifi_set_mode(WIFI_MODE_AP) != ESP_OK || esp_wifi_set_config(WIFI_IF_AP, &config) != ESP_OK || esp_wifi_start() != ESP_OK) { esp_wifi_deinit(); return false; }
-    esp_wifi_set_max_tx_power(44); // 11 dBm: aynı odaya yeter, tam güçte USB'den çekilen akım kutuyu kapatabilir
+    if (esp_wifi_set_mode(mode) != ESP_OK || (mode == WIFI_MODE_AP && esp_wifi_set_config(WIFI_IF_AP, &config) != ESP_OK) || esp_wifi_start() != ESP_OK) { esp_wifi_deinit(); return false; }
+    // Tam güçte (20 dBm) USB'den çekilen akım kutuyu kapatabilir: kendi ağı 11 dBm, uzaktaki modem için 15 dBm
+    esp_wifi_set_max_tx_power(mode == WIFI_MODE_AP ? 44 : 60);
+    if (mode == WIFI_MODE_STA) esp_wifi_set_ps(WIFI_PS_NONE); // uyku açıkken paketler 100 ms gecikir
     wifi_on = true;
     return true;
 }
+static bool join_home(const char* ssid, const char* password) {
+    wifi_config_t config = {};
+    memcpy(config.sta.ssid, ssid, strlen(ssid));
+    memcpy(config.sta.password, password, strlen(password));
+    config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    config.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+    home_linked = false;
+    home_reason = 0;
+    if (esp_wifi_set_config(WIFI_IF_STA, &config) != ESP_OK) return false;
+    home_wanted = true;
+    return esp_wifi_connect() == ESP_OK;
+}
+static bool open_wifi() {
+    if (home.mode != 1) return start_wifi(WIFI_MODE_AP);
+    return start_wifi(WIFI_MODE_STA) && join_home(home.ssid, home.password);
+}
 static void close_wifi() {
+    home_wanted = false;
+    home_linked = false;
     if (!wifi_on) return;
     esp_wifi_stop();
     esp_wifi_deinit();
     wifi_on = false;
+}
+
+static void show_wifi() {
+    if (home.mode == 1) game_set_wifi(home.ssid, "");
+    else game_set_wifi(wifi_name, wifi_password);
+}
+static void scan(WifiScreen* u) {
+    u->busy = true;
+    u->message = "AĞLAR TARANIYOR...";
+    u->count = u->page = 0;
+    draw_frame();
+    static wifi_ap_record_t found[WIFI_MAX];
+    uint16_t n = WIFI_MAX;
+    home_wanted = false;
+    esp_wifi_disconnect();
+    if (esp_wifi_scan_start(nullptr, true) != ESP_OK || esp_wifi_scan_get_ap_records(&n, found) != ESP_OK) n = 0;
+    for (int i = 0; i < n; i++) { // güçlüden zayıfa gelir; aynı ad bir kez, gizli ağlar hiç
+        const char* name = reinterpret_cast<const char*>(found[i].ssid);
+        bool seen = !*name;
+        for (int k = 0; k < u->count; k++) seen |= strcmp(u->nets[k].ssid, name) == 0;
+        if (seen) continue;
+        WifiNet& w = u->nets[u->count++];
+        snprintf(w.ssid, sizeof(w.ssid), "%s", name);
+        w.rssi = found[i].rssi;
+        w.locked = found[i].authmode != WIFI_AUTH_OPEN;
+    }
+    u->busy = false;
+    u->message = "";
+}
+/** Ağ listesi ve şifre: bağlanınca ağ kaydedilir ve Wi-Fi yeniden kapatılır */
+static void wifi_menu(const char* message) {
+    close_wifi();
+    auto* u = static_cast<WifiScreen*>(calloc(1, sizeof(WifiScreen)));
+    if (!u) return;
+    u->message = "";
+    wifi_screen = u;
+    if (!start_wifi(WIFI_MODE_STA)) message = "WI-FI AÇILAMADI, YENİDEN TARA"; else scan(u);
+    u->message = message;
+    while (true) {
+        int x = 0, y = 0;
+        const bool down = read_touch(&x, &y);
+        const int job = wifi_screen_touch(u, down, x, y);
+        if (job == WIFI_SKIP) { home = {}; home.mode = 2; break; }
+        if (job != WIFI_NOTHING && !wifi_on && !start_wifi(WIFI_MODE_STA)) { u->message = "WI-FI AÇILAMADI, YENİDEN TARA"; }
+        else if (job == WIFI_SCAN) scan(u);
+        else if (job == WIFI_CONNECT) {
+            u->busy = true;
+            u->message = "BAĞLANIYOR...";
+            draw_frame();
+            join_home(u->ssid, u->password);
+            const int64_t end = esp_timer_get_time() + 20000000;
+            int wrong = 0;
+            while (!home_linked && esp_timer_get_time() < end && wrong < 3) {
+                const int reason = home_reason.exchange(0);
+                if (reason == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || reason == WIFI_REASON_HANDSHAKE_TIMEOUT || reason == WIFI_REASON_AUTH_FAIL) wrong++;
+                vTaskDelay(pdMS_TO_TICKS(100));
+            }
+            u->busy = false;
+            if (home_linked) {
+                home = {};
+                home.mode = 1;
+                strcpy(home.ssid, u->ssid);
+                strcpy(home.password, u->password);
+                break;
+            }
+            home_wanted = false;
+            esp_wifi_disconnect();
+            u->message = wrong ? "ŞİFRE YANLIŞ" : "BAĞLANAMADI";
+        }
+        draw_frame();
+        vTaskDelay(1);
+    }
+    store("ev", &home, sizeof(home));
+    show_wifi();
+    wifi_screen = nullptr;
+    free(u);
+    close_wifi();
 }
 
 extern const uint8_t page_start[] asm("_binary_sayfa_bin_start"), page_end[] asm("_binary_sayfa_bin_end");
@@ -363,7 +474,8 @@ extern "C" void app_main() {
     uint8_t mac[6] = {};
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
     snprintf(wifi_name, sizeof(wifi_name), "NUKLEER-%02X", mac[5]);
-    game_set_wifi(wifi_name, wifi_password);
+    if (!load("ev", &home, sizeof(home))) home = {};
+    show_wifi();
 
     SaveData save = {};
     load("kayit", &save, sizeof(save));
@@ -381,12 +493,13 @@ extern "C" void app_main() {
     bool held = true; // açılışta parmak basılıysa dokunma ayarı yeniden yapılır
     for (int i = 0, x, y; i < 8; i++) { if (!read_raw(&x, &y) && i > 2) held = false; vTaskDelay(pdMS_TO_TICKS(25)); }
     if (!load("dokunma2", &calibration, sizeof(calibration)) || held) calibrate();
+    if (home.mode == 0) wifi_menu(""); // ilk açılış
 #endif
 
     Net* net = nullptr;
     int64_t last = esp_timer_get_time(), fps_start = last;
     int frames = 0;
-    uint32_t retry = 0;
+    uint32_t retry = 0, alone = 0;
     while (true) {
         const int64_t now = esp_timer_get_time();
         const uint32_t ms = static_cast<uint32_t>(now / 1000);
@@ -400,6 +513,16 @@ extern "C" void app_main() {
         if (game_take_save(game, &save)) store("kayit", &save, sizeof(save));
         if (game_take_calibrate(game)) { calibrate(); last = esp_timer_get_time(); }
 
+        const char* problem = nullptr;
+        if (game_take_wifi(game)) problem = "";
+        if (!wifi_on || home.mode != 1 || home_linked || game_is_playing(game)) alone = ms;
+        else if (ms - alone > 25000) problem = "KAYITLI AĞA BAĞLANAMADI";
+        if (problem) {
+            if (net) { net_close(net); net = nullptr; }
+            wifi_menu(problem);
+            last = esp_timer_get_time();
+            retry = alone = static_cast<uint32_t>(last / 1000);
+        }
         if (!game_is_host(game)) {
             if (net) { net_close(net); net = nullptr; }
             close_wifi();

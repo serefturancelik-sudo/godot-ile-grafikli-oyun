@@ -150,8 +150,8 @@ func _draw_wait(mid: Vector2) -> void:
 		_text(mid + Vector2(0, 50), "En fazla 4 kişi oynayabilir.", 26)
 	elif not game.linked:
 		_text(mid, "KUTU ARANIYOR...", 56, UiKit.CASH)
-		_text(mid + Vector2(0, 50), "Kutuda BİRLİKTE'ye bas, bu cihazı kutunun Wi-Fi ağına bağla.", 26)
-		_text(mid + Vector2(0, 86), "Adres: %s   ·   Olmazsa mobil veriyi kapat." % BoxMatch.address, 22, Color(0.8, 0.8, 0.8))
+		_text(mid + Vector2(0, 50), "Kutuda BİRLİKTE açık olsun, iki cihaz aynı Wi-Fi'de olsun.", 26)
+		_text(mid + Vector2(0, 86), "Olmazsa kodu kontrol et ve mobil veriyi kapat.", 22, Color(0.8, 0.8, 0.8))
 	elif game.state == BoxMatch.END:
 		var mine: int = game.score[0 if game.me < 4 else 1]
 		var other: int = game.score[1 if game.me < 4 else 0]

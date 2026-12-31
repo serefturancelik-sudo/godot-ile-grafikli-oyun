@@ -30,7 +30,31 @@ class Unit:
 	var model: SoldierModel
 	var tag: Label3D
 
-static var address: String = "192.168.4.1"
+## Kutunun olabileceği adresler: sırayla denenir, bağlanılan adreste kalınır
+static var targets: PackedStringArray = ["192.168.4.1"]
+
+
+## Kutunun oyun kodu 0 ile başlar (internet odalarınınki başlamaz): kutunun ev ağındaki adresinin son iki sayısıdır.
+static func is_box_code(room: String) -> bool:
+	return room.length() == 6 and room.is_valid_int() and room.to_int() < 65536
+
+
+## Koddan adres bulur: ilk iki sayı bu cihazın kendi ağ adreslerinden gelir. Ağ yoksa boş döner.
+static func find_box(room: String, mine: PackedStringArray) -> PackedStringArray:
+	var out: PackedStringArray = []
+	for ip: String in mine:
+		var n: PackedStringArray = ip.split(".")
+		if n.size() != 4:
+			continue
+		var second: int = n[1].to_int()
+		if n[0] == "192" and second == 168 or n[0] == "10" or n[0] == "172" and second >= 16 and second < 32:
+			var a: String = "%s.%s.%d.%d" % [n[0], n[1], room.to_int() >> 8, room.to_int() & 255]
+			if not a in out:
+				out.append(a)
+	return out
+
+
+var _target: int = 0
 
 var units: Array[Unit] = []
 var me: int = 0
@@ -132,8 +156,8 @@ func _network(delta: float) -> void:
 		_retry -= delta
 		if _retry <= 0.0:
 			_socket = WebSocketPeer.new()
-			_retry = 6.0
-			if _socket.connect_to_url("ws://%s/oda" % address) != OK:
+			_retry = 4.0
+			if _socket.connect_to_url("ws://%s/oda" % targets[_target % targets.size()]) != OK:
 				_socket = null
 		return
 	_socket.poll()
@@ -161,7 +185,9 @@ func _network(delta: float) -> void:
 
 func _drop() -> void:
 	_socket = null
-	_retry = 2.0
+	_retry = 1.0
+	if not linked:
+		_target += 1
 	linked = false
 	state = -1
 

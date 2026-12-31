@@ -26,6 +26,22 @@ void game_set_assets(const uint8_t* data);
 /** Kutunun kendi Wi-Fi ağı; odada gösterilir */
 void game_set_wifi(const char* name, const char* password);
 void game_set_note(const char* text);
+/** Wi-Fi ekranı (yalnız oyun sürümü): ağ listesi ve şifre klavyesi */
+enum { WIFI_ROWS = 5, WIFI_MAX = 20 };
+enum { WIFI_NOTHING, WIFI_SCAN, WIFI_CONNECT, WIFI_SKIP };
+typedef struct { char ssid[33]; int8_t rssi; bool locked; } WifiNet;
+typedef struct {
+    WifiNet nets[WIFI_MAX]; int count, page, keys; // keys: 0 küçük, 1 büyük harf, 2 işaretler
+    bool typing, busy, down; int16_t x, y;
+    char ssid[33], password[65]; const char* message;
+} WifiScreen;
+/** Dokunmayı işler, yapılacak işi döndürür (WIFI_...) */
+int wifi_screen_touch(WifiScreen* screen, bool down, int x, int y);
+void game_render_wifi(Game* game, uint16_t* out, int y0, int y1, const WifiScreen* screen);
+/** Odadaki WI-FI düğmesine basıldıysa bir kez true döner */
+bool game_take_wifi(Game* game);
+/** Kutu kendi ağını mı yayıyor (evdeki ağa bağlı değil) */
+bool game_own_wifi(void);
 extern const int CALIBRATION[3][2];
 void game_render_calibration(Game* game, uint16_t* out, int y0, int y1, int step);
 /** Menüdeki DOKUNMA düğmesine basıldıysa bir kez true döner */

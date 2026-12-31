@@ -3,6 +3,9 @@
 // Görüntü "ışın atma" (raycasting) ile çizilir: ekranın her sütunu için haritaya bir ışın atılır,
 // duvara olan uzaklık sütunun boyunu verir. ESP32'de ekran kartı olmadığı için bu yöntem seçildi.
 #include "game.h"
+#if defined(HD) && !defined(HD_KUCUK)
+static bool wifi_asked; // odadaki WI-FI düğmesine basıldı
+#endif
 #include "font.h"
 #include "maps.h"
 
@@ -665,6 +668,9 @@ static void menu_tap(Game* g, int x, int y) {
             break;
         case ST_END: if (hit(x, y, 30, 188, 126, 42)) { start_match(g); g->state = ST_PLAY; } else if (hit(x, y, 164, 188, 126, 42)) { start_match(g); g->state = g->net == NET_HOST ? ST_LOBBY : ST_MENU; } break;
         case ST_LOBBY:
+#if defined(HD) && !defined(HD_KUCUK)
+            if (hit(x, y, 222, 0, 98, 38)) { wifi_asked = true; break; }
+#endif
             if (hit(x, y, 40, 150, 240, 34)) g->versus = !g->versus;
             else if (hit(x, y, 40, 194, 116, 38)) { g->net = NET_SOLO; g->state = ST_MENU; memset(g->joined, 0, sizeof(g->joined)); }
             else if (hit(x, y, 164, 194, 116, 38)) { start_match(g); g->state = ST_PLAY; }
@@ -1326,6 +1332,20 @@ static void draw_menu(const Band* b) {
 #endif
 
 }
+#if defined(HD) && !defined(HD_KUCUK)
+#include "wifi_ekran.h"
+bool game_take_wifi(Game* g) { (void)g; bool v = wifi_asked; wifi_asked = false; return v; }
+#endif
+/** Oyun kodu: 0 + adresin son iki sayısı (0-65535). Aynı ağdaki oyun buradan kutunun adresini bulur. */
+static bool room_code(const char* address, char* out) {
+    int part[4] = { 0 }, k = 0;
+    for (; *address && *address != ':'; address++) { if (*address == '.') { if (++k > 3) return false; } else part[k] = part[k] * 10 + (*address - '0'); }
+    if (k != 3) return false;
+    int v = part[2] * 256 + part[3];
+    for (int i = 5; i >= 0; i--) { out[i] = (char)('0' + v % 10); v /= 10; }
+    out[6] = 0;
+    return true;
+}
 static void draw_lobby(const Band* b) {
     const Game* g = b->g; char t[60], *q = t; int n = 1; (void)q;
     for (int i = 0; i < MAX_REMOTE; i++) n += g->joined[i];
@@ -1336,18 +1356,21 @@ static void draw_lobby(const Band* b) {
         if (g->linked) text_c(b, 160, 150, "KUTUDA BAŞLAT'A BASILINCA BAŞLAR", 1, C_WHITE);
         return;
     }
-    text_c(b, 160, 8, "BİRLİKTE OYNA", 3, C_YELLOW);
+    char code[8]; const bool ready = room_code(g->address, code);
 #if defined(HD) && !defined(HD_KUCUK)
-    q = put_str(t, "1. WI-FI: "); q = put_str(q, wifi_name); q = put_str(q, "  ŞİFRE: "); put_str(q, wifi_password); text_c(b, 160, 38, t, 1, C_WHITE);
-    hd_panel(b, 20, 56, 280, 32, C_PANEL, C_YELLOW);
-    q = put_str(t, "2. CHROME: "); put_str(q, g->address); text_c(b, 160, 65, g->address[0] ? t : "AĞ AÇILIYOR...", 2, g->address[0] ? C_GREEN : C_WHITE);
+    text_c(b, 116, 8, "BİRLİKTE", 3, C_YELLOW); button(b, 222, 4, 94, 30, "WI-FI", 2, C_BLUE_D);
+    text(b, 8, 45, "AĞ:", 1, C_CONC); ascii_text(b, 34, 38, wifi_name, C_WHITE);
+    if (*wifi_password) { text(b, 170, 45, "ŞİFRE:", 1, C_CONC); ascii_text(b, 216, 38, wifi_password, C_WHITE); }
+    const char* waiting = *wifi_password ? "AĞ AÇILIYOR..." : "WI-FI'YE BAĞLANIYOR...";
 #else
-    text_c(b, 160, 42, "AYNI WI-FI'DEKİ TABLET VEYA PC'DE CHROME'A YAZ:", 1, C_WHITE);
-    rect(b, 20, 56, 280, 32, C_PANEL); frame(b, 20, 56, 280, 32, C_YELLOW);
-    text_c(b, 160, 65, g->address[0] ? g->address : "WI-FI BAĞLI DEĞİL", 2, g->address[0] ? C_GREEN : C_RED);
+    text_c(b, 160, 8, "BİRLİKTE OYNA", 3, C_YELLOW);
+    text_c(b, 160, 42, "AYNI WI-FI'DEKİ OYUNA BU KODU YAZ:", 1, C_WHITE);
+    const char* waiting = "WI-FI BAĞLI DEĞİL";
 #endif
-    put_str(put_int(put_str(t, "OYUNCU: "), n), "/4"); text_c(b, 160, 100, t, 3, C_WHITE);
-    text_c(b, 160, 130, "BOŞ YERLERİ BOTLAR DOLDURUR", 1, C_WHITE);
+    rect(b, 20, 60, 280, 36, C_PANEL); frame(b, 20, 60, 280, 36, C_YELLOW);
+    put_str(put_str(t, "KOD: "), code); text_c(b, 160, ready ? 67 : 71, ready ? t : waiting, ready ? 3 : 2, ready ? C_GREEN : C_WHITE);
+    if (ready) { put_str(put_str(t, "TARAYICIDAN: "), g->address); text_c(b, 160, 101, t, 1, C_WHITE); }
+    put_str(put_int(put_str(t, "OYUNCU: "), n), "/4  (GERİSİ BOT)"); text_c(b, 160, 122, t, 2, C_WHITE);
     rect(b, 40, 150, 240, 34, C_PANEL); frame(b, 40, 150, 240, 34, g->versus ? C_RED : C_BLUE);
     text_c(b, 160, 160, g->versus ? "KARŞI KARŞIYA" : "AYNI TAKIM", 2, C_WHITE);
     button(b, 40, 194, 116, 38, "GERİ", 2, C_RED_D); button(b, 164, 194, 116, 38, "BAŞLAT", 2, C_GREEN_D);

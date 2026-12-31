@@ -169,7 +169,7 @@ func _make_ui() -> void:
 		b.modulate.a = 0.0
 		_slide_in(b, _left.get_child_count() * 0.06)
 	(_left.get_child(0) as Button).grab_focus()
-	var credit: Label = UiKit.label("Yapımcı: Çipil Games   ·   Sürüm 3.3", 18, Color.WHITE, 6)
+	var credit: Label = UiKit.label("Yapımcı: Çipil Games   ·   Sürüm 3.4", 18, Color.WHITE, 6)
 	_ui.add_child(credit)
 	credit.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	credit.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -309,11 +309,7 @@ func _open_multi() -> void:
 		_message("ODA KURULUYOR...", "Arkadaşların için kod hazırlanıyor.")
 		Net.host_room())
 	v.add_child(h)
-	if not OS.has_feature("web"):  # tarayıcı güvenli sayfadan kutuya bağlanamaz, orada kutunun kendi sayfası kullanılır
-		var e: Button = UiKit.button("ESP32 KUTUSUNA BAĞLAN", UiKit.ORANGE, 26, "play", Vector2(560, 56))
-		e.pressed.connect(_open_box)
-		v.add_child(e)
-	v.add_child(UiKit.label("Ya da arkadaşının 6 haneli oda kodunu yaz:", 22))
+	v.add_child(UiKit.label("Ya da arkadaşının veya ESP32 kutusunun 6 haneli kodunu yaz:", 22))
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 20)
 	v.add_child(row)
@@ -333,6 +329,12 @@ func _open_multi() -> void:
 		else:
 			Sfx.play("deny"))
 	left.add_child(join)
+	if OS.has_feature("android"):  # kutuyla aynı Wi-Fi gerekir
+		var w: Button = UiKit.button("WI-FI AYARI", UiKit.BLUE, 22, "gear", Vector2(0, 52))
+		w.pressed.connect(func() -> void:
+			var intent: JavaClass = JavaClassWrapper.wrap("android.content.Intent")
+			Engine.get_singleton("AndroidRuntime").getActivity().startActivity(intent.Intent("android.settings.WIFI_SETTINGS")))
+		left.add_child(w)
 	var pad: GridContainer = GridContainer.new()
 	pad.columns = 3
 	row.add_child(pad)
@@ -343,30 +345,6 @@ func _open_multi() -> void:
 		pad.add_child(b)
 	_typed = ""
 	_type("")
-
-
-## Kutudaki maça bağlanma: kutu kendi ekranında, bu cihaz tam çözünürlükte aynı maçı oynar.
-func _open_box() -> void:
-	var v: VBoxContainer = _window("ESP32 KUTUSU", UiKit.ORANGE)
-	for t: String in ["1. Kutuda BİRLİKTE'ye bas.", "2. Bu cihazı kutunun ekranında yazan Wi-Fi ağına bağla.", "3. BAĞLAN'a bas, sonra kutuda BAŞLAT'a bas."]:
-		v.add_child(UiKit.label(t, 24))
-	if OS.has_feature("android"):
-		var w: Button = UiKit.button("WI-FI AYARINI AÇ", UiKit.BLUE, 26, "gear", Vector2(560, 58))
-		w.pressed.connect(func() -> void:
-			var intent: JavaClass = JavaClassWrapper.wrap("android.content.Intent")
-			Engine.get_singleton("AndroidRuntime").getActivity().startActivity(intent.Intent("android.settings.WIFI_SETTINGS")))
-		v.add_child(w)
-	var ip: LineEdit = LineEdit.new()
-	ip.text = BoxMatch.address
-	ip.max_length = 40
-	ip.add_theme_font_size_override("font_size", 26)
-	ip.custom_minimum_size = Vector2(300, 50)
-	_row(v, "Kutunun adresi").add_child(ip)
-	var b: Button = UiKit.button("BAĞLAN", UiKit.GREEN, 32, "play", Vector2(560, 68))
-	b.pressed.connect(func() -> void:
-		BoxMatch.address = ip.text.strip_edges().trim_prefix("http://").trim_suffix("/")
-		get_tree().change_scene_to_file("res://scenes/box.tscn"))
-	v.add_child(b)
 
 
 var _code: Label
@@ -393,8 +371,24 @@ func _input(event: InputEvent) -> void:
 
 
 func _join(room: String) -> void:
+	if BoxMatch.is_box_code(room):
+		_join_box(room)
+		return
 	_message("ODAYA BAĞLANILIYOR...", "Kod: %s" % room)
 	Net.join_room(room)
+
+
+## ESP32 kutusundaki maça girer: kutu kendi ekranında, bu cihaz tam çözünürlükte aynı maçı oynar.
+func _join_box(room: String) -> void:
+	if OS.has_feature("web"):
+		_message("ESP32 KUTUSU", "Site kutuya bağlanamaz. Oyunu cihazına kur ya da kutunun ekranında yazan adresi tarayıcıda aç.")
+		return
+	var found: PackedStringArray = BoxMatch.find_box(room, IP.get_local_addresses())
+	if found.is_empty():
+		_message("WI-FI YOK", "Bu cihazı kutuyla aynı Wi-Fi ağına bağla, sonra kodu yeniden yaz.")
+		return
+	BoxMatch.targets = found
+	get_tree().change_scene_to_file("res://scenes/box.tscn")
 
 
 func _message(title: String, text: String) -> void:
