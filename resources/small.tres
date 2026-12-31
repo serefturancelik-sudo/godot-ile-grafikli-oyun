@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="BombType" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/core/bomb_type.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"small"
+title = "KÜÇÜK"
+color = Color(1, 0.86, 0.15, 1)
+price = 100
+delivery = 0
+blast_radius = 9.0
+max_damage = 170.0
+radiation_seconds = 0.0
+cloud_height = 14.0
+description = "Roketatarla omuzdan atılır. Siperleri parçalar."

@@ -1,0 +1,12 @@
+# Godot önbelleği ve derleme çıktıları
+.godot/
+build/
+*.zip
+
+# Python
+__pycache__/
+
+# Gizli dosyalar
+.env*
+*.keystore
+export_credentials.cfg

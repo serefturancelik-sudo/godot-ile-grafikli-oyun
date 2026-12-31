@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="BombType" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/core/bomb_type.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"big"
+title = "BÜYÜK"
+color = Color(1, 0.2, 0.2, 1)
+price = 2500
+delivery = 2
+blast_radius = 400.0
+max_damage = 9999.0
+radiation_seconds = 40.0
+cloud_height = 120.0
+description = "Silodan fırlatılır. Sığınakta olmayan herkesi yok eder."
