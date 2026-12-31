@@ -22,14 +22,16 @@ Var olanlar: 4'e 4 maç (3 dakika), 3 harita, 3 bot zorluğu, roket (100 $), uç
 2. Aynı Wi-Fi'deki tablet veya PC'de herhangi bir tarayıcıyı aç, adresi başına `http://` koyarak yaz. Bir şey kurulmaz. Yalnız oyun sürümünde önce kutunun kendi Wi-Fi ağına bağlan; tablet "internet yok" derse bağlı kal.
 3. Kutuda AYNI TAKIM veya KARŞI KARŞIYA'yı seç, **BAŞLAT**'a bas. Boş yerleri botlar doldurur.
 
-PC'de WASD, fare, 1-2-3 (bombalar) ve Shift (kay) kullanılır. Bu oda, Godot sürümünün internet odalarından ayrıdır; o sürümle aynı maça girilemez.
+PC'de WASD, fare, 1-2-3 (bombalar), Shift (kay) ve Boşluk (zıpla) kullanılır.
+
+Android, Windows, macOS ve Linux'taki Godot sürümü (3.3) de aynı odaya girer: **ÇOK OYUNCULU > ESP32 KUTUSUNA BAĞLAN**. O cihaz maçı kendi çözünürlüğünde, orijinal modellerle çizer (`scripts/box/`). Denemesi: `tests/kutu_test.gd`. İnternetteki 6 haneli odalar ayrıdır.
 
 ## Kontroller (kutu)
 Ekran aynı anda tek dokunuş algılar. Bu yüzden asker düşmanı görünce kendisi ateş eder.
 
 - Sol alttaki çubuk: ileri, geri ve dönme
 - Boş yerde parmağını kaydır: bakış
-- Sağdaki düğmeler: ROKET, UÇAK, NÜKLEER, KAY
+- Sağdaki düğmeler: ROKET, UÇAK, NÜKLEER, KAY, ZIPLA
 - Sağ üst: duraklat
 
 ## Bağlantılar

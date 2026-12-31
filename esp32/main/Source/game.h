@@ -73,7 +73,7 @@ bool game_is_playing(const Game* game);
 /** İleri/geri ve yana yürüme, -1..1 */
 void game_walk(Game* game, float forward, float side);
 void game_turn(Game* game, float angle);
-/** 0 roket, 1 uçak, 2 nükleer, 3 kay */
+/** 0 roket, 1 uçak, 2 nükleer, 3 kay, 4 zıpla */
 void game_button(Game* game, int button);
 
 #ifdef __cplusplus

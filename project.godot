@@ -2,8 +2,9 @@ config_version=5
 
 [application]
 config/name="Nükleer Savaşı"
+config/name.macos="Nukleer Savasi"
 config/description="Üçüncü şahıs takım savaşı. Yapımcı: Çipil Games"
-config/version="3.2.1"
+config/version="3.3"
 config/quit_on_go_back=false
 run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")

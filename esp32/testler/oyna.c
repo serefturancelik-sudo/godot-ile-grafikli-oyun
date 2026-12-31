@@ -82,6 +82,7 @@ int main(int argc, char** argv) {
     check(!e->alive && (g->save.achievements & (1 << A_AIR)), "ucakla eleme"); shot(g, d, "8_radyasyon");
     tap(g, 290, 165); check(g->nuke > 24, "nukleer atildi");
     game_destroy(g);
+    { Game* z = game_create(&s, 4, false); start_match(z); z->state = ST_PLAY; game_update(z, .03f, false, 0, 0); game_update(z, .03f, true, 230, 210); check(z->s[z->me].jump > 0, "ZIPLA dugmesi"); game_update(z, .1f, false, 0, 0); game_update(z, .1f, false, 0, 0); game_update(z, .1f, false, 0, 0); game_update(z, .1f, false, 0, 0); shot(z, d, "z_zipla"); game_destroy(z); }
     // Cok oyunculu: kutu + iki bagli oyuncu, mesajlar bellekten gecer
     g = game_create(&s, 9, false); g->level = 0; tap(g, 220, 95); check(g->state == ST_LOBBY && game_is_host(g), "oda acildi");
     tap(g, 160, 165); check(g->versus, "karsi karsiya secildi"); game_set_address(g, "192.168.1.20"); 
@@ -95,8 +96,11 @@ int main(int argc, char** argv) {
             game_walk(c[i], 1, (t / 40 + i) % 3 - 1); game_turn(c[i], ((t / 30) % 3 - 1) * .05f);
             game_update(c[i], .03f, false, 0, 0);
             if (t == 100) game_button(c[i], 0);
+            if (t == 60 && i == 0) { c[0]->s[4].alive = true; game_button(c[0], 4); }
             game_message(c[i], b); game_input(g, id[i], b, INPUT_SIZE);
         }
+        static float host_z, friend_z; host_z = fmaxf(host_z, g->s[4].z); friend_z = fmaxf(friend_z, c[1]->s[4].z);
+        if (t == 90) { printf("  ziplama %.2f %.2f\n", host_z, friend_z); check(host_z > .3f && friend_z > .3f && g->s[4].z == 0, "ziplama iki ekranda gorunur, sonra yere iner"); }
         if (t == 30) { check(c[0]->me == 4 && c[1]->me == 1, "karsi takimlar"); shot(c[0], d, "c_kirmizi"); check(dist2d(c[0]->s[4].x - g->s[4].x, c[0]->s[4].y - g->s[4].y) < .5f, "yer iki tarafta ayni"); }
         if (t == 32) { check(is_human(c[1], 0) && is_human(c[0], 4) && !is_human(c[1], 2), "arkadas taninir"); Soldier* m = &c[1]->s[0]; const Soldier old = *m; m->alive = true; m->x = c[1]->s[1].x + 3 * cosf(c[1]->s[1].angle); m->y = c[1]->s[1].y + 3 * sinf(c[1]->s[1].angle); shot(c[1], d, "d_arkadas"); m->x = c[1]->s[1].x - 3 * cosf(c[1]->s[1].angle + .6f); m->y = c[1]->s[1].y - 3 * sinf(c[1]->s[1].angle + .6f); shot(c[1], d, "d_arkadas_yan"); *m = old; }
         if (t == 101) { bool rocket = false; for (int k = 0; k < MAX_FX; k++) rocket |= g->fx[k].kind == FX_ROCKET || g->fx[k].kind == FX_BOOM; check(rocket, "uzaktaki oyuncunun roketi"); }

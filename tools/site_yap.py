@@ -9,15 +9,12 @@ shutil.copytree(B+'/yayin', O+'/oyna')
 shutil.copy(B+'/android/NukleerSavasi.apk', O+'/indir')
 with zipfile.ZipFile(O+'/indir/NukleerSavasi_Windows.zip', 'w', zipfile.ZIP_DEFLATED) as z:
     for f in sorted(os.listdir(B+'/windows')): z.write(f'{B}/windows/{f}', f'NukleerSavasi/{f}')
-for m in ('x86_64', 'arm64'):
-    with zipfile.ZipFile(f'{O}/indir/NukleerSavasi_Linux_{m}.zip', 'w', zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(os.listdir(f'{B}/linux-{m}')): z.write(f'{B}/linux-{m}/{f}', f'NukleerSavasi/{f}')
-shutil.copy(B+'/macos/NukleerSavasi.zip', O+'/indir/NukleerSavasi_macOS.zip')
+for f in ('NukleerSavasi_amd64.deb', 'NukleerSavasi_arm64.deb', 'NukleerSavasi.dmg'): shutil.copy(f'{B}/paket/{f}', O+'/indir')  # tools/paketle.py yapar
 shutil.copytree(R+'/site/esp32', O+'/esp32'); shutil.copytree(B+'/esp32', O+'/esp32', dirs_exist_ok=True)
 for f in ('ui/logo.png', 'ui/icon.png', 'fonts/FiraSansCondensed-Black.ttf', 'fonts/FiraSansCondensed-Bold.ttf'): shutil.copy(f'{R}/assets/{f}', O+'/resim')
 for src, dst in {'kapak': 'menu', 'harita_kasaba': 'kasaba', 'harita_col': 'col', 'harita_kar': 'kar', 'lobi': 'lobi'}.items(): shutil.copy(f'{R}/ekran_goruntuleri/{src}.jpg', f'{O}/resim/{dst}.jpg')
 mb = lambda f: str(round(os.path.getsize(f'{O}/indir/{f}')/1e6))
-page = open(R+'/site/index.html', encoding='utf8').read().replace('__APK__', mb('NukleerSavasi.apk')).replace('__WIN__', mb('NukleerSavasi_Windows.zip')).replace('__MAC__', mb('NukleerSavasi_macOS.zip')).replace('__LX__', mb('NukleerSavasi_Linux_x86_64.zip')).replace('__LA__', mb('NukleerSavasi_Linux_arm64.zip'))
+page = open(R+'/site/index.html', encoding='utf8').read().replace('__APK__', mb('NukleerSavasi.apk')).replace('__WIN__', mb('NukleerSavasi_Windows.zip')).replace('__MAC__', mb('NukleerSavasi.dmg')).replace('__LX__', mb('NukleerSavasi_amd64.deb')).replace('__LA__', mb('NukleerSavasi_arm64.deb'))
 open(O+'/index.html', 'w', encoding='utf8').write(page); open(O+'/.nojekyll', 'w').close()
 for d, _, fs in os.walk(O):
     for f in fs: print(os.path.getsize(d+'/'+f)//1024, 'KB', os.path.relpath(d+'/'+f, O))

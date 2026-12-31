@@ -9,7 +9,7 @@ canvas{position:fixed;inset:0;margin:auto;width:min(100vw,133.33vh);height:min(7
 <script>
 const not=document.getElementById('not'),c=document.getElementById('c'),ctx=c.getContext('2d'),resim=ctx.createImageData(320,240);
 const dokunmatik=matchMedia('(pointer:coarse)').matches;
-const ipucu=dokunmatik?'Sol taraf: yürü · Sağ taraf: kaydırıp bak · Düşmana bakınca kendisi ateş eder':'WASD: yürü · Fare: bak · 1 2 3: bombalar · Shift: kay · Düşmana bakınca kendisi ateş eder';
+const ipucu=dokunmatik?'Sol taraf: yürü · Sağ taraf: kaydırıp bak · Düşmana bakınca kendisi ateş eder':'WASD: yürü · Fare: bak · 1 2 3: bombalar · Shift: kay · Boşluk: zıpla · Düşmana bakınca kendisi ateş eder';
 const bekle=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
 // Kutunun Wi-Fi'si zayıftır: dosyalar parça parça iner, kopan parça yeniden istenir, inenleri tarayıcı saklar
@@ -54,6 +54,7 @@ addEventListener('pointerdown',e=>{
   const[x,y]=yer(e);
   if(e.pointerType=='touch'&&!document.fullscreenElement&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().then(()=>screen.orientation.lock('landscape')).catch(()=>{});
   if(document.pointerLockElement)return;
+  if(o.playing()&&x>=204&&x<258&&y>=193&&y<238){o.button(4);return}
   if(o.playing()&&x>=258&&x<322&&y>=55&&y<238){o.button(Math.min(3,(y-55)/45|0));return}
   if(e.pointerType=='mouse'){if(c.requestPointerLock)c.requestPointerLock();return}
   parmak.set(e.pointerId,{tur:x<140?'yuru':'bak',x,y,sx:x,sy:y});
@@ -67,7 +68,7 @@ const birak=e=>{const p=parmak.get(e.pointerId);if(p&&p.tur=='yuru')yon=[0,0];pa
 addEventListener('pointerup',birak);addEventListener('pointercancel',birak);addEventListener('contextmenu',e=>e.preventDefault());
 // --- klavye
 const tus={};addEventListener('keydown',e=>{if(e.repeat)return;tus[e.code]=1;
-  const b={Digit1:0,Digit2:1,Digit3:2,ShiftLeft:3,Space:3,KeyC:3}[e.code];if(b!==undefined&&o.playing())o.button(b);if(e.code=='Space')e.preventDefault()});
+  const b={Digit1:0,Digit2:1,Digit3:2,ShiftLeft:3,KeyC:3,Space:4}[e.code];if(b!==undefined&&o.playing())o.button(b);if(e.code=='Space')e.preventDefault()});
 addEventListener('keyup',e=>tus[e.code]=0);addEventListener('blur',()=>{for(const k in tus)tus[k]=0;yon=[0,0];parmak.clear()});
 const v=k=>tus[k]?1:0;
 // --- çizim

@@ -231,6 +231,7 @@ static void hd_prepare(Game* g, bool menu) {
     if (menu) hd.back = 0;
     g->cam_x -= g->cam_cos * hd.back; g->cam_y -= g->cam_sin * hd.back;
     hd.eye = 0.36f + MAXF(0.2f, g->eye);
+    if (g->s[g->me].in_bunker) hd.eye = MINF(hd.eye, BUNKER_H - 0.08f);
     if (!menu && g->eye < 0.45f) hd.eye += 0.12f;
     const float turn = g->cam_a < 0 ? g->cam_a + 2 * PI : g->cam_a;
     const int w = image(R_GOK_0)->w;
@@ -252,7 +253,7 @@ static void hd_add_things(Game* g, bool menu) { // sınırın ardındaki ağaçl
         if (v % 5 < 2) add_vis(g, x, y, 1.25f, 1.6f + (v >> 12 & 3) * .15f, 0, VK_TREE, g->map_id);
         else if (v % 23 == 5) add_vis(g, x, y, 2.0f, 1.0f, 0, VK_CAR, v >> 5 & 1);
     }
-    if (!menu && hd.back > 0.55f && g->s[g->me].alive) add_vis(g, g->s[g->me].x, g->s[g->me].y, 0.516f, 0.7375f, -0.02f, VK_ME, g->me);
+    if (!menu && hd.back > 0.55f && g->s[g->me].alive) add_vis(g, g->s[g->me].x, g->s[g->me].y, 0.516f, 0.7375f, g->s[g->me].z - 0.02f, VK_ME, g->me);
 }
 
 /** Nesnenin resmi; yoksa -1 (o zaman eski, hesapla çizilen görüntü kullanılır) */
