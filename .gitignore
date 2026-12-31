@@ -11,3 +11,6 @@ __pycache__/
 *.keystore
 export_credentials.cfg
 
+
+# ESP32 derleme ayarı (SDK kopyalar)
+esp32/sdkconfig*

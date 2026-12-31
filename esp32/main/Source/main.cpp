@@ -1,0 +1,232 @@
+// Nükleer Savaşı Mini - Tactility bağlantısı: ekran, dokunma, SD kart kaydı.
+// Oyunun kendisi game.c içinde.
+#include "game.h"
+
+#include <app/event.h>
+#include <app/paths.h>
+#include <app/scheduler.h>
+#include <lvgl/devices/pointer.h>
+#include <lvgl/lvgl.h>
+#include <lvgl/module.h>
+#include <lvgl_window_manager/dialog.h>
+#include <lvgl_window_manager/window_manager.h>
+#include <tactility/check.h>
+#include <tactility/device.h>
+#include <tactility/drivers/display.h>
+#include <tactility/drivers/touch.h>
+#include <tactility/freertos/freertos.h>
+#include <tactility/freertos/queue.h>
+#include <tactility/freertos/semphr.h>
+#include <tactility/freertos/task.h>
+#include <tactility/module.h>
+#include <tactility/preferences.h>
+#ifdef ESP_PLATFORM
+#include <esp_heap_caps.h>
+#endif
+
+#include <stdlib.h>
+
+static const char* const APP_ID = "cipilgames.nukleersavasi";
+static constexpr int BAND = 16; // bir seferde çizilen satır: 320 x 16 x 2 = 10 KB
+
+// Ekrana gönderme ayrı bir görevde yapılır: bir şerit yollanırken işlemci sıradaki şeridi çizer
+struct Sender {
+    Device* display;
+    uint16_t* buffers[2];
+    QueueHandle_t jobs;        // gönderilecek satır numarası (tampon = şerit sırası % 2), -1: bitir
+    SemaphoreHandle_t free_buffers, finished;
+};
+
+static uint16_t* alloc_band() {
+#ifdef ESP_PLATFORM
+    return static_cast<uint16_t*>(heap_caps_malloc(SCR_W * BAND * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+#else
+    return static_cast<uint16_t*>(malloc(SCR_W * BAND * 2));
+#endif
+}
+
+static void draw_band(Sender* s, int y) {
+    display_draw_bitmap(s->display, 0, y, SCR_W, y + BAND, s->buffers[(y / BAND) & 1]);
+}
+
+static void sender_task(void* context) {
+    auto* s = static_cast<Sender*>(context);
+    int y = 0;
+    while (xQueueReceive(s->jobs, &y, portMAX_DELAY) == pdTRUE && y >= 0) {
+        draw_band(s, y);
+        xSemaphoreGive(s->free_buffers);
+    }
+    xSemaphoreGive(s->finished);
+    vTaskDelete(nullptr);
+}
+
+/** Dokunma kalibrasyonu LVGL'de durur; oyun LVGL'yi kapattığı için önce kopyasını alır */
+struct Touch {
+    Device* device;
+    bool calibrated;
+    LvglPointerCalibration cal;
+};
+
+static int scale(int v, int from, int to, int size) {
+    v = (v - from) * (size - 1) / (to - from);
+    return v < 0 ? 0 : v >= size ? size - 1 : v;
+}
+
+static bool read_touch(Touch* t, int* x, int* y) {
+    uint16_t rx = 0, ry = 0;
+    uint8_t count = 0;
+    if (touch_read_data(t->device, 0) != ERROR_NONE) return false;
+    if (!touch_get_touched_points(t->device, &rx, &ry, nullptr, &count, 1) || count == 0) return false;
+    *x = t->calibrated ? scale(rx, t->cal.x_min, t->cal.x_max, SCR_W) : rx;
+    *y = t->calibrated ? scale(ry, t->cal.y_min, t->cal.y_max, SCR_H) : ry;
+    return true;
+}
+
+static void load(SaveData* save) {
+    char path[160];
+    if (app_paths_get_user_data_path(APP_ID, "kayit.properties", path, sizeof(path)) != ERROR_NONE) return;
+    if (Preferences* p = preferences_open(path)) {
+        preferences_opt_int32(p, "basarim", &save->achievements);
+        preferences_opt_int32(p, "galibiyet", &save->wins);
+        preferences_opt_int32(p, "rekor", &save->best_kills);
+        preferences_opt_int32(p, "haritalar", &save->maps_won);
+        preferences_close(p);
+    }
+}
+
+static void store(const SaveData* save) {
+    char path[160];
+    if (app_paths_get_user_data_path(APP_ID, "kayit.properties", path, sizeof(path)) != ERROR_NONE) return;
+    if (Preferences* p = preferences_open(path)) {
+        preferences_put_int32(p, "basarim", save->achievements);
+        preferences_put_int32(p, "galibiyet", save->wins);
+        preferences_put_int32(p, "rekor", save->best_kills);
+        preferences_put_int32(p, "haritalar", save->maps_won);
+        preferences_close(p);
+    }
+}
+
+static void show_error(const char* message) {
+    struct State { TaskEventGroup group {}; uint32_t closed = 0; } state;
+    task_event_group_construct(&state.group);
+    check(task_event_group_claim_bit(&state.group, &state.closed) == ERROR_NONE);
+    AppEventSubscription events {};
+    check(app_event_subscribe(&events, &state.group) == ERROR_NONE);
+    const AppInstanceId id = app_scheduler_current_app_id();
+    WindowId window = 0;
+    const bool opened = window_manager_open(id, &state.group, &window, nullptr) == ERROR_NONE;
+    const char* const buttons[] = { "Tamam" };
+    bool done = !opened || window_manager_alert_dialog(id, "Nükleer Savaşı", message, buttons, 1, [](int32_t, void* data) {
+        auto* s = static_cast<State*>(data);
+        task_event_group_signal(&s->group, s->closed);
+    }, &state) != ERROR_NONE;
+    while (!done) {
+        uint32_t flags = 0;
+        task_event_group_wait_any(&state.group, &flags, portMAX_DELAY);
+        WindowContent content {};
+        if (window_manager_begin(window, &content)) window_manager_end(window);
+        done = (flags & state.closed) != 0;
+        AppEvent event {};
+        while (app_event_poll(&events, &event) == ERROR_NONE) if (event.type == APP_EVENT_CLOSE) done = true;
+    }
+    if (opened) window_manager_close(window);
+    app_event_unsubscribe(&events);
+    task_event_group_release_bit(&state.group, state.closed);
+    task_event_group_destruct(&state.group);
+}
+
+/** Oyun döngüsü. Bellek yetmezse false döner. */
+static bool run(Sender* s, Touch* touch, bool swapped) {
+    SaveData save {};
+    load(&save);
+    s->buffers[0] = alloc_band();
+    s->buffers[1] = alloc_band();
+    Game* game = game_create(&save, xTaskGetTickCount() * 2654435761u, swapped);
+    s->jobs = xQueueCreate(2, sizeof(int));
+    s->free_buffers = xSemaphoreCreateCounting(2, 2);
+    s->finished = xSemaphoreCreateBinary();
+    const bool ok = s->buffers[0] && s->buffers[1] && game && s->jobs && s->free_buffers && s->finished
+        && xTaskCreate(sender_task, "nukleer_ekran", 3072, s, uxTaskPriorityGet(nullptr) + 1, nullptr) == pdPASS;
+
+    if (ok) {
+        TaskEventGroup group {};
+        task_event_group_construct(&group);
+        AppEventSubscription events {};
+        check(app_event_subscribe(&events, &group) == ERROR_NONE);
+
+        bool closing = false;
+        TickType_t last = xTaskGetTickCount(), fps_start = last;
+        int frames = 0;
+        while (!closing && !game_wants_exit(game)) {
+            AppEvent event {};
+            while (app_event_poll(&events, &event) == ERROR_NONE) if (event.type == APP_EVENT_CLOSE) closing = true;
+
+            const TickType_t now = xTaskGetTickCount();
+            const float dt = (now - last) / static_cast<float>(configTICK_RATE_HZ);
+            last = now;
+            int x = 0, y = 0;
+            const bool down = read_touch(touch, &x, &y);
+            game_update(game, dt, down, x, y);
+            if (game_take_save(game, &save)) store(&save);
+
+            game_prepare(game);
+            for (int row = 0; row < SCR_H; row += BAND) {
+                xSemaphoreTake(s->free_buffers, portMAX_DELAY);
+                game_render(game, s->buffers[(row / BAND) & 1], row, row + BAND);
+                xQueueSend(s->jobs, &row, portMAX_DELAY);
+            }
+            if (++frames == 20) {
+                game_set_fps(game, static_cast<int>(20 * configTICK_RATE_HZ / (now - fps_start + 1)));
+                frames = 0;
+                fps_start = now;
+            }
+            vTaskDelay(1); // öteki görevlere de sıra gelsin
+        }
+        app_event_unsubscribe(&events);
+        task_event_group_destruct(&group);
+
+        const int stop = -1;
+        xQueueSend(s->jobs, &stop, portMAX_DELAY);
+        xSemaphoreTake(s->finished, portMAX_DELAY);
+        vTaskDelay(pdMS_TO_TICKS(20)); // gönderme görevi tamamen kapansın, kodu birazdan bellekten silinecek
+    }
+
+    if (s->finished) vSemaphoreDelete(s->finished);
+    if (s->free_buffers) vSemaphoreDelete(s->free_buffers);
+    if (s->jobs) vQueueDelete(s->jobs);
+    game_destroy(game);
+    free(s->buffers[0]);
+    free(s->buffers[1]);
+    return ok;
+}
+
+extern "C" int main(int, char**) {
+    Sender sender {};
+    Touch touch {};
+    const char* error = nullptr;
+    if (device_get_first_active_by_type(&DISPLAY_TYPE, &sender.display) != ERROR_NONE) sender.display = nullptr;
+    if (device_get_first_active_by_type(&TOUCH_TYPE, &touch.device) != ERROR_NONE) touch.device = nullptr;
+
+    if (!sender.display || !touch.device) {
+        error = "Ekran veya dokunma bulunamadı.";
+    } else if (display_get_resolution_x(sender.display) != SCR_W || display_get_resolution_y(sender.display) != SCR_H) {
+        error = "Bu oyun 320x240 ekran için yapıldı.";
+    } else {
+        const DisplayColorFormat format = display_get_color_format(sender.display);
+        const bool swapped = format == DISPLAY_COLOR_FORMAT_RGB565_SWAPPED || format == DISPLAY_COLOR_FORMAT_BGR565_SWAPPED;
+        lvgl_lock();
+        lv_indev_t* pointer = lvgl_pointer_get_default();
+        touch.calibrated = pointer && lvgl_pointer_get_calibration(pointer, &touch.cal);
+        lvgl_unlock();
+
+        // Oyun ekrana doğrudan çizer: arayüz (LVGL) kapanır, belleği de oyuna kalır
+        module_stop(&lvgl_module);
+        if (!run(&sender, &touch, swapped)) error = "Bellek yetmedi. Kutuyu yeniden başlatıp önce oyunu aç.";
+        if (!module_is_started(&lvgl_module)) module_start(&lvgl_module);
+    }
+
+    if (sender.display) device_put(sender.display);
+    if (touch.device) device_put(touch.device);
+    if (error) show_error(error);
+    return 0;
+}

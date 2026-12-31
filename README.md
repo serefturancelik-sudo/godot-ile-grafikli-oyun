@@ -4,6 +4,8 @@ Godot 4.5 ile yapılmış 3B, üçüncü şahıs takım savaşı. Yapımcı: Çi
 
 **Oyna ve indir:** https://serefturancelik-sudo.github.io/godot-ile-grafikli-oyun/ (tarayıcı, Android APK, Windows)
 
+**ESP32 sürümü:** dokunmatik ekranlı ESP32 için yazılmış küçük sürüm [`esp32/`](esp32/) klasöründe.
+
 Tek başına botlara karşı ya da oda koduyla en fazla 8 arkadaş birlikte. 3 harita, 3 bot zorluğu.
 Takımınla 5 dakikada rakipten çok eleme yap. Kazandığın parayla üç farklı nükleer bomba al.
 Büyük bomba fırlatılınca siren çalar: 25 saniyen var, **sığınağa gir** yoksa elenirsin.

@@ -1,0 +1,78 @@
+// Oyunu bilgisayarda, ekransız oynatıp denetler ve kareleri PPM olarak yazar.
+// Derleme: gcc -O2 -fsanitize=address,undefined -I../main/Source oyna.c -lm -o oyna && ./oyna <klasör>
+#include "../main/Source/game.c"
+#include <stdio.h>
+#include <time.h>
+static int fails;
+static void check(bool ok, const char* name) { printf("%s %s\n", ok ? "GECTI" : "KALDI", name); fails += !ok; }
+static uint16_t fb[SCR_W * SCR_H];
+static void shot(Game* g, const char* dir, const char* name) {
+    game_prepare(g);
+    for (int y = 0; y < SCR_H; y += 20) game_render(g, fb + y * SCR_W, y, y + 20);
+    char p[300]; snprintf(p, sizeof p, "%s/%s.ppm", dir, name);
+    FILE* f = fopen(p, "wb"); fprintf(f, "P6 320 240 255\n");
+    for (int i = 0; i < SCR_W * SCR_H; i++) { int c = fb[i]; fputc((c >> 11) * 255 / 31, f); fputc(((c >> 5) & 63) * 255 / 63, f); fputc((c & 31) * 255 / 31, f); }
+    fclose(f);
+}
+static void tap(Game* g, int x, int y) { game_update(g, .03f, false, 0, 0); game_update(g, .03f, true, x, y); game_update(g, .03f, false, 0, 0); }
+static Game* begin(int map, int level) { SaveData s = {0}; Game* g = game_create(&s, 77 + map, false); g->map_id = map; g->level = level; tap(g, 160, 95); return g; }
+int main(int argc, char** argv) {
+    const char* d = argc > 1 ? argv[1] : ".";
+    printf("Game yapisi: %zu bayt\n", sizeof(Game));
+    SaveData s = {0};
+    Game* g = game_create(&s, 5, false);
+    shot(g, d, "1_menu");
+    tap(g, 250, 140); check(g->map_id == 1, "harita secimi");
+    tap(g, 250, 175); check(g->level == 2, "zorluk secimi");
+    tap(g, 100, 215); check(g->state == ST_ACH, "basarim sayfasi"); shot(g, d, "2_basarim"); tap(g, 10, 10);
+    tap(g, 160, 95); check(g->state == ST_PLAY, "oyna");
+    game_destroy(g);
+    for (int m = 0; m < 3; m++) { // haritalar: her yer ulasilabilir, mac biter
+        g = begin(m, m); char n[20]; snprintf(n, 20, "3_harita%d", m);
+        bool ok = true; for (int i = 0; i < SOLDIERS; i++) { int k = (int)g->s[i].y * MAP_N + (int)g->s[i].x; ok &= g->field[2][k] != 255 && g->field[!team_of(i)][k] != 255; }
+        check(ok, "yollar acik");
+        for (int i = 0; i < 60; i++) game_update(g, .03f, true, STICK_X, STICK_Y - 40);
+        shot(g, d, n);
+        bool nuked = false; float worst = 0;
+        for (int i = 0; i < 9000 && g->state == ST_PLAY; i++) {
+            // rastgele dokunan oyuncu
+            bool down = (i / 25) % 4 != 3; int x = (i / 100 * 97) % 320, y = 40 + (i / 100 * 61) % 200;
+            game_update(g, .03f, down, x, y);
+            if (g->state == ST_PAUSE) tap(g, 160, 110);
+            if (i % 40 == 0) { clock_t t = clock(); shot(g, d, "son"); worst = MAXF(worst, (float)(clock() - t)); }
+            nuked |= g->ash;
+            for (int k = 0; k < SOLDIERS; k++) if (solid(cell(g, (int)g->s[k].x, (int)g->s[k].y))) { check(false, "duvarin icinde asker"); k = 99; i = 99999; }
+        }
+        check(g->state == ST_END, "mac bitti"); check(nuked == (m > 0), "nukleer patladi (kolayda dusman atmaz)");
+        printf("  skor %d-%d\n", g->score[0], g->score[1]);
+        if (m == 0) shot(g, d, "9_son");
+        game_destroy(g);
+    }
+    // Kaniyla gecmek: ayakta gecemez, kayarak gecer
+    for (int slide = 0; slide < 2; slide++) {
+        g = begin(0, 0); for (int i = 1; i < SOLDIERS; i++) { g->s[i].alive = false; g->s[i].respawn = 99; }
+        Soldier* p = &g->s[0]; p->x = 15.7f; p->y = 10.5f; p->angle = 0; launch_nuke(g, 4); g->nuke = 1.2f; g->door = .4f;
+        if (slide) { shot(g, d, "5_kapi"); tap(g, 290, 215); }
+        for (int i = 0; i < 25; i++) { game_update(g, .03f, !slide, STICK_X, STICK_Y - 46); if (slide && i == 8) shot(g, d, "6_kayma"); }
+        check(p->in_bunker == (bool)slide, slide ? "kayarak girer" : "ayakta giremez");
+        for (int i = 0; i < 30; i++) game_update(g, .03f, false, 0, 0);
+        check(p->alive == (bool)slide, slide ? "icerde yasar" : "disarda elenir");
+        if (slide) { check(g->save.achievements & (1 << A_DOOR), "SON SANIYE basarimi"); check(g->save.achievements & (1 << A_SHELTER), "SIGINAKTA basarimi"); shot(g, d, "7_kurtuldu"); }
+        game_destroy(g);
+    }
+    // Vurma, roket, ucak
+    g = begin(0, 0); for (int i = 1; i < SOLDIERS; i++) { g->s[i].alive = false; g->s[i].respawn = 99; }
+    Soldier *p = &g->s[0], *e = &g->s[5]; p->x = 10.5f; p->y = 8.5f; p->angle = 0; e->alive = true; e->hp = 100; e->x = 14.5f; e->y = 8.5f; e->think = 99;
+    g->money = 5000; game_update(g, .03f, false, 0, 0); shot(g, d, "4_dusman");
+    for (int i = 0; i < 80 && e->alive; i++) game_update(g, .03f, false, 0, 0);
+    check(!e->alive && g->kills == 1, "tufekle eleme");
+    e->alive = true; e->hp = 100; e->x = 15.5f; e->y = 8.5f; p->fire_cd = 99; tap(g, 290, 75);
+    for (int i = 0; i < 40 && e->alive; i++) { game_update(g, .03f, false, 0, 0); if (i == 13) shot(g, d, "8_roket"); }
+    check(!e->alive && (g->save.achievements & (1 << A_BOMB)), "roketle eleme");
+    e->alive = true; e->hp = 100; e->x = 15.5f; e->y = 8.5f; p->fire_cd = 99; tap(g, 290, 120);
+    for (int i = 0; i < 80 && e->alive; i++) { e->x = 15.5f; e->y = 8.5f; game_update(g, .03f, false, 0, 0); if (i == 28) shot(g, d, "8_ucak"); }
+    check(!e->alive && (g->save.achievements & (1 << A_AIR)), "ucakla eleme"); shot(g, d, "8_radyasyon");
+    tap(g, 290, 165); check(g->nuke > 24, "nukleer atildi");
+    game_destroy(g);
+    printf("%s\n", fails ? "SONUC: HATA VAR" : "SONUC: HEPSI GECTI"); return fails;
+}
