@@ -60,6 +60,10 @@ a{color:var(--gold)}
 <a class="btn play" href="oyna/">OYNA<small>Tarayıcıda, kurulum yok</small></a>
 <a class="btn apk" href="indir/NukleerSavasi.apk" download>ANDROID<small>APK, 45 MB</small></a>
 <a class="btn" href="indir/NukleerSavasi_Windows.zip" download>WINDOWS<small>ZIP, 48 MB</small></a>
+<a class="btn" href="indir/NukleerSavasi_macOS.zip" download>MACOS<small>Apple ve Intel, 79 MB</small></a>
+<a class="btn" href="indir/NukleerSavasi_Linux_x86_64.zip" download>LINUX PC<small>amd64, 41 MB</small></a>
+<a class="btn" href="indir/NukleerSavasi_Linux_arm64.zip" download>LINUX ARM<small>arm64, 40 MB</small></a>
+<a class="btn" href="esp32/">ESP32<small>Tarayıcıdan yükle</small></a>
 </div></div></header>
 
 <section><div class="wrap">
@@ -78,7 +82,7 @@ a{color:var(--gold)}
 <li>Çıkan 6 haneli kodu arkadaşlarına yollasın.</li>
 <li>Herkes kodu yazıp odaya girsin, kurucu BAŞLAT'a bassın.</li>
 </ol>
-<p>En fazla 8 kişi girer, boş yerleri botlar doldurur. Site, Android ve Windows sürümleri birlikte oynar. Kurucu maç boyunca oyunu açık tutmalı.</p>
+<p>En fazla 8 kişi girer, boş yerleri botlar doldurur. Site, Android, Windows, macOS ve Linux sürümleri birlikte oynar. Arkadaşının adı ve uzaklığı ekranda sarı okla görünür. Kurucu maç boyunca oyunu açık tutmalı.</p>
 <form action="oyna/"><input name="oda" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="KOD" aria-label="6 haneli oda kodu" autocomplete="off"><button class="btn play">ODAYA GİR</button></form>
 </div>
 <img src="resim/lobi.jpg" alt="Oda ekranı: kod, takımlar ve harita seçimi" loading="lazy">
@@ -99,7 +103,13 @@ a{color:var(--gold)}
 <li>Android sorarsa tarayıcına "bilinmeyen uygulama yükleme" izni ver.</li>
 <li>Kurulunca bu izni geri kapatabilirsin.</li>
 </ol>
-<p>64 bit işlemcili Android telefon gerekir. iPhone'da tarayıcıdan oyna.</p></div>
+<p>64 bit işlemcili Android telefon gerekir. iPhone'da tarayıcıdan oyna.</p>
+<h2>macOS ve Linux</h2>
+<ol>
+<li>Zip dosyasının tamamını çıkar.</li>
+<li>macOS: uygulamayı bir kez aç, uyarıyı kapat. Sistem Ayarları, Gizlilik ve Güvenlik bölümünde "Yine de Aç"a bas.</li>
+<li>Linux: klasördeki NukleerSavasi dosyasına çift tıkla. Açılmazsa özelliklerinden çalıştırma izni ver.</li>
+</ol></div>
 </div></section>
 
 <footer><div class="wrap">Yapımcı: Çipil Games. Godot 4.5 ile yapıldı. <a href="https://github.com/serefturancelik-sudo/godot-ile-grafikli-oyun">Kaynak kodu</a></div></footer>
