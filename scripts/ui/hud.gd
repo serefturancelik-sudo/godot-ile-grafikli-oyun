@@ -56,6 +56,7 @@ func _ready() -> void:
 		_play.add_child(t)
 	_make_buttons()
 	Events.kill_feed.connect(_on_kill)
+	Net.closed.connect(_on_closed)
 	Events.chat.connect(_on_chat)
 	Events.banner.connect(_on_banner)
 	Events.hit_confirmed.connect(func(killed: bool) -> void:
@@ -346,7 +347,7 @@ func _process(delta: float) -> void:
 	for i: int in range(1, 4):
 		_slot_counts[i].text = "x%d" % GameData.count(GameData.bombs[i - 1].id)
 	_update_warnings(pl)
-	if OS.has_feature("web") and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not get_tree().paused and not game.touch_mode and game.running:
+	if OS.has_feature("web") and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not game.menu_open and not game.touch_mode and game.running:
 		_edge_turn(delta)
 
 
@@ -360,7 +361,7 @@ func _update_warnings(pl: Player) -> void:
 		_rad_text.text = "RADYASYON TEHLİKESİ: SEVİYE %d" % (5 if dose > 5.0 else 2)
 		_rad_bar.value = game.radiation_left(pl.global_position)
 	Sfx.set_loop("geiger", dose > 0.0 and pl.alive and not get_tree().paused and game.running, -6.0)
-	_center.text = ""
+	_center.text = "DİĞER OYUNCULAR BEKLENİYOR..." if game.waiting else ""
 	if game.frozen:
 		return
 	if not pl.alive:
@@ -405,7 +406,7 @@ func _edge_turn(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if not game.running:
 		return
-	if event is InputEventMouseButton and event.pressed and not game.touch_mode and not get_tree().paused and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseButton and event.pressed and not game.touch_mode and not game.menu_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_B and not _pause:
@@ -452,7 +453,7 @@ func open_pause() -> void:
 	v.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	v.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	v.grow_vertical = Control.GROW_DIRECTION_BOTH
-	var title: Label = UiKit.label("DURAKLATILDI", 46, UiKit.CASH, 12, true)
+	var title: Label = UiKit.label("MENÜ - SAVAŞ SÜRÜYOR!" if Net.active() else "DURAKLATILDI", 46, UiKit.CASH, 12, true)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
 	var help: Label = UiKit.label("WASD hareket   ·   Fare nişan   ·   Sol tık ateş   ·   Sağ tık yakınlaş\n1-4 silah   ·   R doldur   ·   Shift koş   ·   Boşluk zıpla   ·   B mağaza", 21, Color.WHITE, 6)
@@ -461,11 +462,17 @@ func open_pause() -> void:
 	var a: Button = UiKit.button("DEVAM ET", UiKit.GREEN, 28, "play", Vector2(320, 60))
 	a.pressed.connect(close_pause)
 	v.add_child(a)
-	var b: Button = UiKit.button("LOBİYE DÖN", UiKit.SLATE, 26, "home", Vector2(320, 56))
+	var b: Button = UiKit.button("ODADAN AYRIL" if Net.active() else "ANA MENÜYE DÖN", UiKit.SLATE, 26, "home", Vector2(320, 56))
 	b.pressed.connect(game.leave)
 	v.add_child(b)
 	for x: Button in [a, b]:
 		x.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+
+## Kurucu ayrıldı: ana menüye dön, nedenini orada göster.
+func _on_closed(reason: String) -> void:
+	MainMenu.notice = reason
+	game.leave()
 
 
 func close_pause() -> void:
@@ -475,12 +482,20 @@ func close_pause() -> void:
 
 
 func _set_paused(on: bool) -> void:
-	get_tree().paused = on
+	game.menu_open = on
+	get_tree().paused = on and not Net.active()  # çok oyunculuda savaş durmaz
 	if not game.touch_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and game and game.running:  # telefonun geri tuşu
+		if _shop:
+			close_shop()
+		elif _pause:
+			close_pause()
+		else:
+			open_pause()
 	if what == NOTIFICATION_WM_MOUSE_ENTER:
 		_mouse_inside = true
 	elif what == NOTIFICATION_WM_MOUSE_EXIT:  # fare sayfadan çıkınca dönme dursun

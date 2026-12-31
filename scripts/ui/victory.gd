@@ -43,7 +43,7 @@ func _make_stage() -> void:
 	var poses: Array[SoldierModel.Pose] = [SoldierModel.Pose.FLAG, SoldierModel.Pose.CHEER, SoldierModel.Pose.CHEER, SoldierModel.Pose.WAVE]
 	spots[2] = Vector3(1.05, 1.98, -1.4)
 	for i: int in 4:
-		var s: SoldierModel = SoldierModel.new().build(SoldierModel.look("blue", i))
+		var s: SoldierModel = SoldierModel.new().build(SoldierModel.look("red" if GameData.last_match.get("team", 0) == 1 else "blue", i))
 		s.position = Vector3.ZERO
 		var root: Node3D = Node3D.new()
 		root.position = spots[i]
@@ -161,7 +161,7 @@ func _make_ui() -> void:
 	top.offset_top = 14
 	var big: Label = UiKit.label({"win": "ZAFER!", "lose": "YENİLGİ", "draw": "BERABERE"}[d["result"]], 96, Color(1, 0.8, 0.28) if _won else Color(0.85, 0.4, 0.35), 26, true)
 	big.add_theme_color_override("font_outline_color", Color(0.36, 0.2, 0.05) if _won else Color(0.15, 0.06, 0.06))
-	var sub: Label = UiKit.label({"win": "TAKIMINIZ KAZANDI!", "lose": "Kırmızı takım kazandı. Rövanş zamanı!", "draw": "İki takım da pes etmedi!"}[d["result"]] + "   %d - %d" % [d["blue"], d["red"]], 32, Color.WHITE, 10, true)
+	var sub: Label = UiKit.label({"win": "TAKIMINIZ KAZANDI!", "lose": "Rakip takım kazandı. Rövanş zamanı!", "draw": "İki takım da pes etmedi!"}[d["result"]] + "   %d - %d" % [d["blue"], d["red"]], 32, Color.WHITE, 10, true)
 	for l: Label in [big, sub]:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		top.add_child(l)
@@ -200,8 +200,9 @@ func _make_ui() -> void:
 	row.add_theme_constant_override("separation", 14)
 	v.add_child(row)
 	var again: Button = UiKit.button("YENİDEN OYNA", UiKit.GREEN, 23, "", Vector2(196, 54))
+	again.visible = not Net.active()
 	again.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://scenes/match.tscn"))
 	row.add_child(again)
-	var lobby: Button = UiKit.button("LOBİYE DÖN", UiKit.SLATE, 23, "", Vector2(180, 54))
+	var lobby: Button = UiKit.button("ODAYA DÖN" if Net.active() else "ANA MENÜ", UiKit.SLATE, 23, "", Vector2(180, 54))
 	lobby.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	row.add_child(lobby)

@@ -8,9 +8,15 @@ extends Soldier
 
 enum State { ADVANCE, ATTACK, EVADE, SHELTER }
 
-const SIGHT: float = 46.0
+## Zorluk: sapma, mermi hasarı, tepki süresi (sn), görüş (m), seriler arası bekleme (sn), roket kullanır mı
+const LEVELS: Array[Dictionary] = [
+	{"spread": 0.062, "damage": 5.5, "react": 0.7, "sight": 40.0, "pause": 1.0, "rockets": false},
+	{"spread": 0.045, "damage": 7.0, "react": 0.45, "sight": 46.0, "pause": 0.75, "rockets": false},
+	{"spread": 0.036, "damage": 8.0, "react": 0.32, "sight": 52.0, "pause": 0.6, "rockets": true},
+]
+const LEVEL_NAMES: Array[String] = ["KOLAY", "NORMAL", "ZOR"]
 const THINK_EVERY: float = 0.22
-const NAMES_BLUE: Array[String] = ["Kaptan_Ege", "Mavi_Kartal", "Deniz07", "BozkurtTR", "Zeynep_X"]
+const NAMES_BLUE: Array[String] = ["Kaptan_Ege", "Mavi_Kartal", "Deniz07", "BozkurtTR", "Zeynep_X", "Atlas_06"]
 const NAMES_RED: Array[String] = ["Ahmet_Pro", "Pro_Gamer", "KızılŞahin", "GeceAvcısı", "Volkan_34", "DemirYumruk"]
 
 var state: State = State.ADVANCE
@@ -24,38 +30,31 @@ var _burst: float = 0.0
 var _seen_for: float = 0.0
 var _stuck: float = 0.0
 var _last_pos: Vector3
-var _tag: Label3D
+var _react: float = 0.45
+var _sight: float = 46.0
+var _pause: float = 0.75
+var _uses_rockets: bool = false
+var _rocket_in: float = randf_range(12.0, 30.0)
 
 
 func setup(p_game: MatchManager, p_team: int, p_index: int, p_name: String) -> void:
 	super.setup(p_game, p_team, p_index, p_name)
-	spread = 0.045
-	rifle_damage = 7.0
+	var lv: Dictionary = LEVELS[game.bot_level(team)]
+	spread = lv["spread"]
+	rifle_damage = lv["damage"]
 	fire_interval = 0.15
-	_tag = Label3D.new()
-	_tag.text = display_name
-	_tag.font_size = 40
-	_tag.outline_size = 12
-	_tag.pixel_size = 0.0065
-	_tag.position.y = 2.45
-	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_tag.modulate = TEAM_COLORS[team]
-	_tag.visible = team == 0
-	add_child(_tag)
+	_react = lv["react"]
+	_sight = lv["sight"]
+	_pause = lv["pause"]
+	_uses_rockets = lv["rockets"]
+	make_tag()
 
 
 func respawn() -> void:
 	super.respawn()
 	_path.clear()
 	enemy = null
-	if _tag:
-		_tag.visible = team == 0
 	_change(State.SHELTER if game.danger else State.ADVANCE)
-
-
-func _die(source: Soldier, weapon: String) -> void:
-	_tag.visible = false
-	super._die(source, weapon)
 
 
 func think(delta: float) -> void:
@@ -124,7 +123,7 @@ func _pick_goal() -> Vector3:
 
 func _find_enemy() -> Soldier:
 	var best: Soldier = null
-	var best_d: float = SIGHT
+	var best_d: float = _sight
 	for s: Soldier in game.soldiers:
 		if s.team == team or not s.alive:
 			continue
@@ -158,10 +157,14 @@ func _attack(delta: float) -> void:
 	_move((side * 0.45 + fwd) * RUN_SPEED, delta)
 	# Tepki süresi + kısa seriler: insan gibi ateş etsin
 	_burst -= delta
-	if _burst < -0.75:
+	if _burst < -_pause:
 		_burst = randf_range(0.35, 0.8)
-	if _seen_for > 0.45 and _burst > 0.0:
+	if _seen_for > _react and _burst > 0.0:
 		shoot_at(target)
+	_rocket_in -= delta
+	if _uses_rockets and _rocket_in <= 0.0 and to.length() > 16.0 and to.length() < 45.0:
+		_rocket_in = randf_range(25.0, 45.0)
+		game.use_bomb(self, model.muzzle.global_position, target, GameData.bomb(&"small"))
 
 
 func _go(goal: Vector3) -> void:

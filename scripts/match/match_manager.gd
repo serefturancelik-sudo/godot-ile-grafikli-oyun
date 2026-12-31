@@ -5,8 +5,6 @@ extends Node3D
 
 const MATCH_SECONDS: float = 300.0
 const SCORE_LIMIT: int = 60
-const BLUE_COUNT: int = 5
-const RED_COUNT: int = 6
 const RESPAWN_SECONDS: float = 4.0
 const BIG_COUNTDOWN: float = 25.0
 const DOOR_CLOSE_AT: float = 3.0
@@ -15,6 +13,13 @@ const RED_LAUNCH_AT: float = 150.0
 
 var arena: Arena
 var player: Player
+var my_team: int = 0
+## Bu cihaz hakem mi? Tek oyunculuda ve oda kurucusunda doğru.
+var host: bool = true
+## Mağaza veya duraklatma penceresi açık.
+var menu_open: bool = false
+## Diğer oyuncuların haritayı yüklemesi bekleniyor.
+var waiting: bool = true
 var soldiers: Array[Soldier] = []
 var score: Array[int] = [0, 0]
 var time_left: float = MATCH_SECONDS
@@ -40,16 +45,17 @@ var _ash: CPUParticles3D
 
 func _ready() -> void:
 	touch_mode = DisplayServer.is_touchscreen_available() and (OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("web_macos"))  # iPad kendini Mac olarak tanıtır
+	host = not Net.is_client()
+	if not Net.active():
+		Net.start_solo()
 	arena = Arena.new()
+	arena.map = MapDef.ALL[Net.map]
 	add_child(arena)
-	player = Player.new()
-	add_child(player)
-	player.setup(self, 0, 0, GameData.player_name)
-	soldiers.append(player)
-	for i: int in BLUE_COUNT:
-		_add_bot(0, i + 1, Bot.NAMES_BLUE[i])
-	for i: int in RED_COUNT:
-		_add_bot(1, i, Bot.NAMES_RED[i])
+	for r: Dictionary in Net.roster:
+		if r["peer"] == Net.my_id():
+			my_team = r["team"]
+	for r: Dictionary in Net.roster:
+		_add_soldier(r)
 	_cine = Camera3D.new()
 	_cine.far = 900.0
 	_cine.fov = 65.0
@@ -58,19 +64,46 @@ func _ready() -> void:
 	add_child(Hud.new().setup(self))
 	Sfx.stop_loops()
 	Sfx.music("music_battle")
-	running = true
+	frozen = true
 	if not touch_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if Net.active():
+		Net.match_ready(self)
+	else:
+		begin()
+
+
+## Herkes hazır: savaş başlar.
+func begin() -> void:
+	if running:
+		return
+	waiting = false
+	frozen = false
+	running = true
 	await get_tree().create_timer(0.4).timeout
-	Events.banner.emit("MAÇ BAŞLADI!", "BÖLGENİ KORU", Color.WHITE, 3.0)
-	Events.chat.emit("Takım", "Hadi bombaları hazırlayın!", Soldier.TEAM_COLORS[0])
+	Events.banner.emit("MAÇ BAŞLADI!", "%s TAKIMDASIN" % ("MAVİ" if my_team == 0 else "KIRMIZI"), Color.WHITE, 3.0)
+	Events.chat.emit("Takım", "Hadi bombaları hazırlayın!", Soldier.TEAM_COLORS[my_team])
 
 
-func _add_bot(team: int, i: int, bot_name: String) -> void:
-	var b: Bot = Bot.new()
-	add_child(b)
-	b.setup(self, team, i, bot_name)
-	soldiers.append(b)
+func _add_soldier(r: Dictionary) -> void:
+	var s: Soldier
+	if r["peer"] == Net.my_id():
+		player = Player.new()
+		s = player
+	elif host and r["peer"] == 0:
+		s = Bot.new()
+	else:
+		s = NetSoldier.new()
+	s.id = soldiers.size()
+	s.peer = r["peer"]
+	add_child(s)
+	s.setup(self, r["team"], r["index"], r["name"])
+	soldiers.append(s)
+
+
+## Seçilen zorluk rakip botlara uygulanır; takımda insan rakip varsa iki tarafa da.
+func bot_level(team: int) -> int:
+	return Net.level if Net.active() or team != my_team else 1
 
 
 func _process(delta: float) -> void:
@@ -78,15 +111,15 @@ func _process(delta: float) -> void:
 		return
 	if not frozen:
 		time_left -= delta
-		if time_left <= RED_LAUNCH_AT and not _red_launched and not danger:
+		if host and time_left <= RED_LAUNCH_AT and not _red_launched and not danger:
 			_red_launched = true
-			launch_big(soldiers[-1], GameData.bomb(&"big"))
+			use_bomb(soldiers[-1], Vector3.ZERO, Vector3.ZERO, GameData.bomb(&"big"))
 		if danger:
 			_tick_big(delta)
 		_tick_radiation(delta)
 		_tick_respawns(delta)
-		if (time_left <= 0.0 and not danger) or maxi(score[0], score[1]) >= SCORE_LIMIT:
-			_finish()
+		if host and ((time_left <= 0.0 and not danger) or maxi(score[0], score[1]) >= SCORE_LIMIT):
+			finish()
 	if strike and not is_instance_valid(strike):
 		strike = null
 		strike_target = Vector3.INF
@@ -98,11 +131,15 @@ func _process(delta: float) -> void:
 
 func on_death(victim: Soldier, killer: Soldier, weapon: String) -> void:
 	_respawns[victim] = RESPAWN_SECONDS
+	Net.died(victim, killer, weapon)
 	var valid: bool = killer != null and is_instance_valid(killer) and killer != victim
 	Events.kill_feed.emit(killer.display_name if valid else "Çevre", killer.team if valid else -1, weapon, victim.display_name, victim.team)
 	if valid and killer.team != victim.team:
-		killer.kills += 1
-		score[killer.team] += 1
+		if host:  # katılanlarda skor ve eleme sayısı anlık görüntüyle gelir
+			killer.kills += 1
+			score[killer.team] += 1
+		elif killer == player:
+			Events.hit_confirmed.emit(true)
 		if killer == player:
 			GameData.add_money(100)
 
@@ -110,9 +147,14 @@ func on_death(victim: Soldier, killer: Soldier, weapon: String) -> void:
 func _tick_respawns(delta: float) -> void:
 	for s: Soldier in _respawns.keys():
 		_respawns[s] -= delta
-		if _respawns[s] <= 0.0 and not danger:
-			_respawns.erase(s)
-			s.respawn()
+		if host and _respawns[s] <= 0.0 and not danger:
+			respawn(s)
+			Net.respawned(s)
+
+
+func respawn(s: Soldier) -> void:
+	_respawns.erase(s)
+	s.respawn()
 
 
 func respawn_time(s: Soldier) -> float:
@@ -121,14 +163,25 @@ func respawn_time(s: Soldier) -> float:
 
 # ---------------------------------------------------------------- Bombalar
 
-func can_use(bomb: BombType) -> bool:
+## Bomba şu an kullanılamıyorsa nedenini, kullanılabiliyorsa boş yazı döndürür.
+func refusal(bomb: BombType) -> String:
 	if bomb.delivery == BombType.Delivery.AIR_STRIKE and strike != null:
-		Events.chat.emit("Hava Kuvvetleri", "Uçak zaten yolda, bekle!", Color(0.45, 0.75, 1.0))
-		return false
+		return "Uçak zaten yolda, bekle!"
 	if bomb.delivery == BombType.Delivery.SILO and (danger or time_left < 5.0):
-		Events.chat.emit("Silo", "Şu an fırlatma yapılamaz.", Color(1, 0.6, 0.4))
-		return false
-	return true
+		return "Silo şu an fırlatma yapamaz."
+	return ""
+
+
+## Bombayı başlatır; kurucuysa diğer cihazlara da haber verir.
+func use_bomb(by: Soldier, from: Vector3, target: Vector3, bomb: BombType) -> void:
+	Net.bomb_used(by, from, target, bomb)
+	match bomb.delivery:
+		BombType.Delivery.ROCKET:
+			fire_rocket(by, from, target, bomb)
+		BombType.Delivery.AIR_STRIKE:
+			call_air_strike(by, target, bomb)
+		BombType.Delivery.SILO:
+			launch_big(by, bomb)
 
 
 func fire_rocket(by: Soldier, from: Vector3, target: Vector3, bomb: BombType) -> void:
@@ -149,6 +202,24 @@ func call_air_strike(by: Soldier, target: Vector3, bomb: BombType) -> void:
 
 ## Küçük ve orta bombanın patlaması: hasar mesafeyle azalır, sığınaktakiler etkilenmez.
 func explode(pos: Vector3, bomb: BombType, by: Soldier) -> void:
+	if not host:
+		return  # patlamanın yerini kurucu bildirir
+	show_explosion(pos, bomb)
+	Net.exploded(pos, bomb)
+	for s: Soldier in soldiers:
+		if not s.alive or arena.is_sheltered(s.global_position):
+			continue
+		var friendly: bool = by != null and s.team == by.team and s != by
+		var dmg: float = bomb.damage_at(s.global_position.distance_to(pos))
+		if dmg <= 0.0 or friendly:
+			continue
+		s.take_damage(dmg * (0.5 if s == by else 1.0), by, bomb.title + " NÜKLEER")
+		if by == player and s != player:
+			Events.hit_confirmed.emit(not s.alive)
+
+
+## Patlamanın görüntüsü, sesi, radyasyonu ve haritadaki yıkımı.
+func show_explosion(pos: Vector3, bomb: BombType) -> void:
 	var medium: bool = bomb.delivery == BombType.Delivery.AIR_STRIKE
 	MushroomCloud.spawn(self, Vector3(pos.x, 0.0 if medium else maxf(0.0, pos.y - 0.6), pos.z), bomb.cloud_height, 9.0 if medium else 4.2)
 	Fx.scorch(self, pos, bomb.blast_radius * 0.75)
@@ -163,16 +234,6 @@ func explode(pos: Vector3, bomb: BombType, by: Soldier) -> void:
 		Events.chat.emit("Sistem", "ORTA bomba patladı! Radyasyondan uzak durun!", Color(1, 0.9, 0.5))
 		_add_zone(pos, bomb.blast_radius * 0.8, bomb.radiation_seconds)
 	arena.destroy_in_radius(pos, bomb.blast_radius)
-	for s: Soldier in soldiers:
-		if not s.alive or arena.is_sheltered(s.global_position):
-			continue
-		var friendly: bool = by != null and s.team == by.team and s != by
-		var dmg: float = bomb.damage_at(s.global_position.distance_to(pos))
-		if dmg <= 0.0 or friendly:
-			continue
-		s.take_damage(dmg * (0.5 if s == by else 1.0), by, bomb.title + " NÜKLEER")
-		if by == player and s != player:
-			Events.hit_confirmed.emit(not s.alive)
 
 
 # ---------------------------------------------------------------- Radyasyon
@@ -240,12 +301,13 @@ func _tick_big(delta: float) -> void:
 		_doors_closed = true
 		for b: Bunker in arena.bunkers:
 			b.set_closed(true, DOOR_CLOSE_AT - 0.4)
-	if big_timer <= 0.0:
-		danger = false
-		_detonate()
+	if host and big_timer <= 0.0:
+		Net.detonated()
+		detonate()
 
 
-func _detonate() -> void:
+func detonate() -> void:
+	danger = false
 	Sfx.set_loop("siren", false)
 	Sfx.play("boom_big", 6.0)
 	Events.flash.emit(Color(1, 0.97, 0.9, 0.9), 1.4)
@@ -283,11 +345,17 @@ func _cinematic(a: Vector3, b: Vector3, target: Vector3, seconds: float) -> void
 
 # ---------------------------------------------------------------- Maç sonu
 
-func _finish() -> void:
+func finish() -> void:
+	if not running:
+		return
+	Net.finished()
+	Net.match_over()
 	running = false
+	menu_open = false
+	get_tree().paused = false
 	frozen = true
-	var result: String = "win" if score[0] > score[1] else ("lose" if score[0] < score[1] else "draw")
-	GameData.finish_match(result, player.kills, player.bombs_used, score[0], score[1])
+	var result: String = "draw" if score[0] == score[1] else ("win" if score[my_team] > score[1 - my_team] else "lose")
+	GameData.finish_match(result, player.kills, player.bombs_used, score[0], score[1], my_team)
 	Events.banner.emit("MAÇ BİTTİ!", "%d - %d" % score, Color(1, 0.85, 0.3), 3.0)
 	Sfx.stop_loops()
 	await get_tree().create_timer(2.6).timeout
@@ -297,6 +365,7 @@ func _finish() -> void:
 
 func leave() -> void:
 	running = false
+	Net.leave()
 	Sfx.stop_loops()
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

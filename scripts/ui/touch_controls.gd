@@ -30,7 +30,7 @@ func _reload_pos() -> Vector2:
 
 
 func _input(event: InputEvent) -> void:
-	if get_tree().paused or player.game.frozen:
+	if player.game.menu_open or player.game.frozen:
 		release()
 		return
 	if event is InputEventScreenTouch:

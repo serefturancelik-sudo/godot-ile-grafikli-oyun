@@ -43,6 +43,9 @@ func run(what: String) -> void:
 			var m: Node = await open("main_menu")
 			await wait(0.6)
 			await snap("menu")
+			m._ui.visible = false
+			await snap("kapak")
+			m._ui.visible = true
 			m._open_shop()
 			await wait(0.4)
 			await snap("magaza")
@@ -56,6 +59,39 @@ func run(what: String) -> void:
 			await open("victory")
 			await wait(2.0)
 			await snap("zafer")
+		"play":
+			var m: MainMenu = await open("main_menu")
+			await wait(0.4)
+			m._open_play()
+			await wait(0.2)
+			await snap("oyun_kur")
+			m._open_multi()
+			m._type("48")
+			await wait(0.2)
+			await snap("cok_oyunculu")
+			Net.mode = Net.Mode.HOST
+			Net.code = "482913"
+			Net.players = {1: {"name": "Oyuncu_123", "team": 0}, 55: {"name": "Kaan_06", "team": 1}, 56: {"name": "ElifTR", "team": 0}}
+			m._show_lobby()
+			await wait(0.2)
+			await snap("lobi")
+			Net.leave()
+		"map0", "map1", "map2":
+			GameData.settings["map"] = int(what.right(1))
+			var g: MatchManager = await open("match")
+			await wait(5.0)
+			g.player._protect = 999.0
+			for v: Array in [["a", Vector3(4, 0.1, 45), 0.12, 0.02], ["b", Vector3(-22, 0.1, 31), -0.75, 0.0], ["c", Vector3(20, 0.1, 7), 1.2, 0.03]]:
+				g.player.global_position = v[1]
+				g.player.yaw = v[2]
+				g.player.pitch = v[3]
+				await wait(0.7)
+				await snap(what + v[0])
+			g._cine.make_current()
+			g._cine.look_at_from_position(Vector3(26, 15, 40), Vector3(-6, 0, 4))
+			g.get_children().filter(func(n: Node) -> bool: return n is Hud)[0].visible = false
+			await wait(0.3)
+			await snap(what + "_kart")
 		"match":
 			var g: MatchManager = await open("match")
 			await wait(1.2)

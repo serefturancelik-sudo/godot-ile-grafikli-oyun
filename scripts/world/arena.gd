@@ -1,7 +1,7 @@
 class_name Arena
 extends Node3D
 ## Savaş alanı: iki üs, yıkık kasaba, sığınaklar ve silo.
-## Haritanın yarısı tarif edilir, diğer yarısı 180 derece döndürülür; iki takım da eşit şartta oynar.
+## Harita MapDef tablosundan okunur; yarısı tarif edilir, diğer yarısı 180 derece döndürülür; iki takım da eşit şartta oynar.
 
 const HALF_X: float = 58.0
 const HALF_Z: float = 78.0
@@ -18,8 +18,11 @@ const SOLID: Dictionary = {  # tür -> genişlik, yükseklik, derinlik
 	"barrier": Vector3(3.0, 1.1, 0.7), "sandbags": Vector3(4.0, 1.25, 0.9), "truck": Vector3(2.5, 3.0, 7.2), "humvee": Vector3(2.4, 2.2, 4.8),
 	"crates": Vector3(2.6, 1.4, 1.0), "tower": Vector3(3.6, 7.0, 3.6), "pole": Vector3(0.4, 6.0, 0.4), "table": Vector3(2.6, 1.0, 1.0),
 	"bombcart": Vector3(1.8, 0.9, 0.9), "tank": Vector3(3.4, 2.2, 5.9),
+	"boulder": Vector3(4.2, 2.6, 3.4), "cont_red": Vector3(2.5, 2.6, 6.1), "cont_blue": Vector3(2.5, 2.6, 6.1), "cont_green": Vector3(2.5, 2.6, 6.1), "cont_stack": Vector3(2.5, 5.2, 6.1),
 }
 
+## MapDef.ALL içinden seçilen harita.
+var map: Dictionary = MapDef.ALL[0]
 var nav: NavGrid = NavGrid.new(int(HALF_X), int(HALF_Z))
 var props: Array[Prop] = []
 var buildings: Array[Building] = []
@@ -39,7 +42,7 @@ var _trees: Array[MultiMeshInstance3D] = []
 func _ready() -> void:
 	mood = Mood.new()
 	add_child(mood)
-	mood.setup("day", Vector3(-40, 38, 0))
+	mood.setup(map["mood"], map["sun"])
 	_body = StaticBody3D.new()
 	add_child(_body)
 	_make_ground()
@@ -50,6 +53,8 @@ func _ready() -> void:
 	_make_border()
 	_make_surroundings()
 	_make_grass()
+	if map["snow"]:
+		add_child(Snowfall.new())
 
 
 func _solid(center: Vector3, size: Vector3, yaw: float = 0.0, block: bool = true) -> CollisionShape3D:
@@ -98,14 +103,8 @@ func _building(x: float, z: float, size: Vector2, floors: int, style: String, ti
 
 func _make_half(side: int) -> void:
 	var s: float = 1.0 if side == 0 else -1.0
-	var beige: Color = Color(0.86, 0.80, 0.68)
-	var grey: Color = Color(0.76, 0.75, 0.72)
-	_building(-19, 18, Vector2(18, 12), 3, "plaster", beige, 0.55, side)
-	_building(19, 19, Vector2(15, 13), 4, "concrete", grey, 0.0 if side else 0.4, side)
-	_building(-45, 17, Vector2(15, 14), 2, "brick", Color(0.95, 0.9, 0.86), 0.0, side)
-	_building(44, 16, Vector2(16, 12), 3, "plaster", Color(0.8, 0.74, 0.66), 0.7, side)
-	_building(-24, 38, Vector2(13, 9), 2, "concrete", grey, 0.0, side)
-	_building(42, 38, Vector2(14, 10), 2, "brick", Color(0.95, 0.88, 0.82), 0.5, side)
+	for b: Array in map["buildings"]:
+		_building(b[0], b[1], Vector2(b[2], b[3]), b[4], b[5], b[6], b[7 + side], side)
 	_hangar(Vector3(31 * s, 0, 62 * s), side)
 	var bunker: Bunker = Bunker.new()
 	bunker.position = Vector3(-31 * s, 0, 63 * s)
@@ -115,14 +114,7 @@ func _make_half(side: int) -> void:
 	for r: Array in [[-5.0, -5.6, 5.0, 0.8], [5.0, -5.6, 5.0, 0.8], [-7.15, 0.0, 0.7, 12.0], [7.15, 0.0, 0.7, 12.0], [0.0, 5.65, 15.0, 0.7]]:
 		_solid(bunker.position + Vector3(float(r[0]) * s, 2.3, float(r[1]) * s), Vector3(r[2], 4.6, r[3]))
 	map_rects.append([Rect2(bunker.position.x - 7.5, bunker.position.z - 6, 15, 12), Color(0.95, 0.8, 0.25)])
-	for p: Array in [
-		["barrier", -3.0, 9.5, 0.12], ["barrier", 3.4, 24.0, -0.08], ["barrier", -3.2, 40.0, 0.0], ["barrier", 3.2, 52.0, 0.0], ["barrier", -3.4, 53.0, 0.05],
-		["sandbags", 10.0, 9.0, 0.0], ["sandbags", -8.0, 27.5, 0.0], ["sandbags", 9.5, 30.0, 0.0], ["sandbags", -31.0, 9.0, 0.0], ["sandbags", 31.5, 10.0, 0.0],
-		["sandbags", -9.0, 48.0, 0.0], ["sandbags", 12.0, 47.0, 0.0], ["sandbags", 28.0, 30.0, 0.0], ["sandbags", -42.0, 32.0, 0.0],
-		["truck", 9.5, 38.5, 0.0], ["truck", 44.0, 56.0, 0.0], ["truck", -53.0, 43.0, 0.0], ["humvee", -8.6, 36.0, 0.06], ["humvee", 14.5, 53.0, PI / 2], ["tank", 27.0, 45.0, 0.0],
-		["crates", -14.0, 29.0, 0.0], ["crates", 30.0, 22.0, PI / 2], ["crates", -32.0, 24.0, 0.0], ["crates", -12.0, 58.0, 0.0], ["crates", 11.0, 66.0, PI / 2],
-		["tower", 51.0, 47.0, 0.0], ["tower", -52.0, 55.0, 0.0], ["pole", 7.6, 14.0, 0.0], ["pole", 7.6, 36.0, 0.0], ["pole", 7.6, 58.0, 0.0],
-	]:
+	for p: Array in map["props"]:
 		_prop(p[0], p[1], p[2], p[3], side)
 
 
@@ -192,8 +184,8 @@ func _make_center() -> void:
 	nest.rect = Rect2(-2.9, -2.9, 5.8, 5.8)
 	nest.shape = _solid(Vector3(0, 0.6, 0), Vector3(5.4, 1.2, 5.4))
 	props.append(nest)
-	for p: Array in [[Vector3(-18, 3.0, 20), 1.6], [Vector3(20, 3.0, -17), 1.6], [Vector3(47, 0.5, 4.5), 1.2], [Vector3(-49, 0.5, -4.5), 1.2], [Vector3(-46, 3, -17), 1.4]]:
-		Fx.fire(self, p[0], p[1])
+	for f: Array in map["fires"]:
+		Fx.fire(self, Vector3(f[0], f[1], f[2]), f[3])
 
 
 func _make_ground() -> void:
@@ -203,6 +195,10 @@ func _make_ground() -> void:
 		_ground_mat.set_shader_parameter(t + "_tex", Mats.tex(t))
 		_ground_mat.set_shader_parameter(t + "_n", Mats.tex(t + "_n"))
 	_ground_mat.set_shader_parameter("noise_tex", Mats.tex("noise"))
+	var cover: Color = map["cover"]
+	_ground_mat.set_shader_parameter("grass_bias", map["grass_bias"])
+	_ground_mat.set_shader_parameter("cover_color", Vector3(cover.r, cover.g, cover.b))
+	_ground_mat.set_shader_parameter("cover_amount", cover.a)
 	# Oyun alanı düz, çevresi tepelik
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -237,7 +233,7 @@ func _make_ground() -> void:
 
 func _make_roads() -> void:
 	var k: MeshKit = MeshKit.new()
-	var a: Color = Color(0.92, 0.9, 0.88)
+	var a: Color = map["road"]
 	k.box("asphalt", Vector3(0, -0.07, 0), Vector3(11, 0.2, 164), a)
 	k.box("asphalt", Vector3(0, -0.075, 0), Vector3(190, 0.2, 11), a)
 	for z: float in [-54.0, 54.0]:
@@ -288,7 +284,26 @@ func _make_surroundings() -> void:
 	Props.place(self, "watertower", Vector3(82, 0, -48))
 	Props.place(self, "radar", Vector3(74, 0, 46))
 	Props.place(self, "radar", Vector3(-76, 0, -52))
-	# Uzak şehir silueti
+	if map["far"] == "city":
+		_far_city()
+	else:
+		_far_mesas()
+	var sd: int = 3
+	for kind: String in map["wild"]:
+		_scatter(kind, map["wild"][kind], sd)
+		sd += 5
+	for kind: String in map["trees"]:
+		var xfs: Array[Transform3D] = []
+		for t: Array in map["trees"][kind]:
+			for s: float in [-1.0, 1.0]:
+				var p: Vector3 = Vector3(t[0] * s, 0, t[1] * s)
+				xfs.append(Transform3D(Basis(Vector3.UP, p.x), p))
+				_solid(p + Vector3.UP * 1.5, Vector3(0.6, 3, 0.6))
+		_multi(kind, xfs)
+
+
+## Uzak şehir silueti.
+func _far_city() -> void:
 	var k: MeshKit = MeshKit.new()
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = 4
@@ -304,19 +319,24 @@ func _make_surroundings() -> void:
 		for f: int in int(h / 3.2):
 			k.box("glass", Vector3(p.x, 3.4 + f * 3.2, p.z), Vector3(w + 0.1, 1.3, w * 0.8 + 0.1), Color(0.2, 0.25, 0.3), 0.0, Vector3(0, yaw, 0))
 	add_child(k.node())
-	_scatter("pine", 170, 3, true)
-	_scatter("tree", 90, 8, true)
-	for t: Array in [["tree", [Vector3(-34, 0, 30), Vector3(34, 0, 33), Vector3(-14, 0, 46), Vector3(20, 0, 34), Vector3(-52, 0, 33), Vector3(53, 0, 27), Vector3(15, 0, 60), Vector3(-15, 0, 66)]],
-			["pine", [Vector3(-55, 0, 28), Vector3(-36, 0, 47), Vector3(54, 0, 66), Vector3(-55, 0, 70), Vector3(13, 0, 73), Vector3(-13, 0, 74), Vector3(55, 0, 32)]]]:
-		var xfs: Array[Transform3D] = []
-		for p: Vector3 in t[1]:
-			for s: float in [-1.0, 1.0]:
-				xfs.append(Transform3D(Basis(Vector3.UP, p.x), p * s))
-				_solid(p * s + Vector3.UP * 1.5, Vector3(0.6, 3, 0.6))
-		_multi(t[0], xfs)
 
 
-func _scatter(kind: String, count: int, sd: int, _outside: bool) -> void:
+## Çöl haritasının ufkundaki düz tepeli kayalıklar.
+func _far_mesas() -> void:
+	var k: MeshKit = MeshKit.new()
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 9
+	for i: int in 26:
+		var a: float = i * TAU / 26 + rng.randf_range(-0.1, 0.1)
+		var r: float = rng.randf_range(165, 225)
+		var h: float = rng.randf_range(14, 44)
+		var w: float = rng.randf_range(12, 26)
+		var c: Color = Color(1.0, 0.62, 0.42) * rng.randf_range(0.8, 1.1)
+		k.lathe("dirt", Vector3(cos(a) * r, 0, sin(a) * r), PackedVector2Array([Vector2(0, h), Vector2(w * 0.8, h * 0.98), Vector2(w * 0.9, h * 0.6), Vector2(w * 1.1, h * 0.55), Vector2(w * 1.25, h * 0.25), Vector2(w * 1.9, 0)]), 9, c, Vector3(0, rng.randf() * 6.0, 0))
+	add_child(k.node())
+
+
+func _scatter(kind: String, count: int, sd: int) -> void:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = sd
 	var xfs: Array[Transform3D] = []
@@ -340,11 +360,13 @@ func _multi(kind: String, xfs: Array[Transform3D]) -> void:
 	var mi: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	add_child(mi)
+	if kind == "boulder":
+		mi.set_meta("rock", true)
 	_trees.append(mi)
 
 
 func _make_grass() -> void:
-	var count: int = [500, 2200, 5200][int(GameData.settings["quality"])]
+	var count: int = int([500, 2200, 5200][int(GameData.settings["quality"])] * float(map["grass"]))
 	_grass_mat = ShaderMaterial.new()
 	_grass_mat.shader = load("res://shaders/grass.gdshader")
 	_grass_mat.set_shader_parameter("tex", Mats.tex("tuft"))
@@ -448,7 +470,8 @@ func apocalypse() -> void:
 		if b.ruin < 0.6:
 			b.set_ruin(randf_range(0.6, 0.85))
 	for t: MultiMeshInstance3D in _trees:
-		t.multimesh.mesh = Props.mesh("deadtree")
+		if not t.has_meta("rock"):
+			t.multimesh.mesh = Props.mesh("deadtree")
 	_ground_mat.set_shader_parameter("burn", 1.0)
 	_grass_mat.set_shader_parameter("burn", 1.0)
 	_grass.multimesh.visible_instance_count = _grass.multimesh.instance_count / 5

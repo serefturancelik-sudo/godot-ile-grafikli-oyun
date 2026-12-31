@@ -2,6 +2,10 @@ class_name MainMenu
 extends Node3D
 ## Ana menü: canlı 3B sahne üzerinde düğmeler ve açılır pencereler.
 
+## Menü açılınca bir kez gösterilecek uyarı (örneğin "kurucu ayrıldı").
+static var notice: String = ""
+static var _link_used: bool = false
+
 var _ui: Control
 var _left: VBoxContainer
 var _popup: Control
@@ -15,6 +19,17 @@ func _ready() -> void:
 	_make_ui()
 	Sfx.stop_loops()
 	Sfx.music("music_menu")
+	Net.lobby_changed.connect(_show_lobby)
+	Net.closed.connect(_show_notice)
+	if Net.active():
+		_show_lobby()
+	elif notice != "":
+		_show_notice(notice)
+	elif not _link_used and OS.has_feature("web"):  # davet linki: .../oyna/?oda=123456
+		_link_used = true
+		var room: String = str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('oda')||''"))
+		if room.length() == 6 and room.is_valid_int():
+			_join(room)
 
 
 func _make_stage() -> void:
@@ -138,14 +153,14 @@ func _make_ui() -> void:
 	_left.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_left.offset_left = 26
 	_left.offset_top = 40
-	var items: Array = [["OYNA", UiKit.GREEN, 46, "play", 92, _play], ["BOMBA MAĞAZASI", UiKit.ORANGE, 26, "cart", 56, _open_shop], ["ENVANTER", UiKit.BLUE, 26, "bag", 56, _open_inventory],
+	var items: Array = [["OYNA", UiKit.GREEN, 46, "play", 92, _open_play], ["BOMBA MAĞAZASI", UiKit.ORANGE, 26, "cart", 56, _open_shop], ["ENVANTER", UiKit.BLUE, 26, "bag", 56, _open_inventory],
 		["LİDERLİK", UiKit.GOLD, 26, "trophy", 56, _open_scores], ["AYARLAR", UiKit.SLATE, 26, "gear", 56, _open_settings]]
 	for it: Array in items:
 		var b: Button = UiKit.button(it[0], it[1], it[2], it[3], Vector2(282, it[4]))
 		b.pressed.connect(it[5])
 		_left.add_child(b)
 	(_left.get_child(0) as Button).grab_focus()
-	var credit: Label = UiKit.label("Yapımcı: Çipil Games   ·   Sürüm 2.0", 18, Color.WHITE, 6)
+	var credit: Label = UiKit.label("Yapımcı: Çipil Games   ·   Sürüm 3.0", 18, Color.WHITE, 6)
 	_ui.add_child(credit)
 	credit.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	credit.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -182,6 +197,7 @@ func _make_ui() -> void:
 
 
 func _play() -> void:
+	Net.start_solo()
 	var cover: ColorRect = ColorRect.new()
 	cover.color = Color(0.12, 0.08, 0.06)
 	_ui.add_child(cover)
@@ -196,6 +212,227 @@ func _play() -> void:
 	tip.offset_top = 60
 	await get_tree().create_timer(0.15).timeout
 	get_tree().change_scene_to_file("res://scenes/match.tscn")
+
+
+# ---------------------------------------------------------------- Oyun kurma
+
+## Seçilebilen düğme sırası; seçili olan parlak, diğerleri soluk görünür.
+func _choices(names: Array, chosen: int, cols: Array, width: float, picked: Callable) -> HBoxContainer:
+	var r: HBoxContainer = HBoxContainer.new()
+	r.add_theme_constant_override("separation", 10)
+	for i: int in names.size():
+		var b: Button = UiKit.button(names[i], cols[i], 22, "", Vector2(width, 50))
+		b.pressed.connect(func() -> void:
+			for j: int in r.get_child_count():
+				(r.get_child(j) as Control).modulate = Color.WHITE if j == i else Color(0.5, 0.5, 0.5)
+			picked.call(i))
+		b.modulate = Color.WHITE if i == chosen else Color(0.5, 0.5, 0.5)
+		r.add_child(b)
+	return r
+
+
+func _map_cards(chosen: int, enabled: bool, picked: Callable) -> HBoxContainer:
+	var r: HBoxContainer = HBoxContainer.new()
+	r.add_theme_constant_override("separation", 12)
+	var paint: Callable = func(sel: int) -> void:
+		for i: int in r.get_child_count():
+			var on: bool = i == sel
+			(r.get_child(i) as Control).modulate = Color.WHITE if on else Color(0.62, 0.62, 0.62)
+			(r.get_child(i) as Button).add_theme_stylebox_override("normal", UiKit.panel_style(Color(0.2, 0.2, 0.22), 10, UiKit.CASH if on else Color(1, 1, 1, 0.15), 4))
+	for i: int in MapDef.ALL.size():
+		var m: Dictionary = MapDef.ALL[i]
+		var b: Button = Button.new()
+		b.custom_minimum_size = Vector2(262, 196)
+		b.disabled = not enabled
+		for st: String in ["hover", "pressed", "disabled"]:
+			b.add_theme_stylebox_override(st, UiKit.panel_style(Color(0.27, 0.27, 0.3), 10, UiKit.CASH if st != "disabled" or i == chosen else Color(1, 1, 1, 0.15), 4))
+		var v: VBoxContainer = VBoxContainer.new()
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_theme_constant_override("separation", 0)
+		b.add_child(v)
+		v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
+		var t: TextureRect = TextureRect.new()
+		t.texture = load("res://assets/ui/%s.jpg" % m["thumb"])
+		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		t.custom_minimum_size = Vector2(0, 126)
+		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(t)
+		v.add_child(UiKit.label(m["name"], 23, UiKit.CASH, 5, true))
+		v.add_child(UiKit.label(m["info"], 17, Color(0.86, 0.86, 0.86)))
+		b.pressed.connect(func() -> void:
+			Sfx.play("click")
+			paint.call(i)
+			picked.call(i))
+		r.add_child(b)
+	paint.call(chosen)
+	return r
+
+
+func _save_choice(key: String, value: int) -> void:
+	GameData.settings[key] = value
+	GameData.save_game()
+
+
+const LEVEL_COLORS: Array[Color] = [UiKit.GREEN, UiKit.ORANGE, UiKit.RED]
+
+
+func _open_play() -> void:
+	var v: VBoxContainer = _window("OYUN KUR", UiKit.GREEN)
+	v.add_child(UiKit.label("Harita", 22))
+	v.add_child(_map_cards(int(GameData.settings["map"]), true, func(i: int) -> void: _save_choice("map", i)))
+	_row(v, "Bot zorluğu").add_child(_choices(Bot.LEVEL_NAMES, int(GameData.settings["difficulty"]), LEVEL_COLORS, 170, func(i: int) -> void: _save_choice("difficulty", i)))
+	var r: HBoxContainer = HBoxContainer.new()
+	r.add_theme_constant_override("separation", 14)
+	v.add_child(r)
+	for it: Array in [["TEK OYUNCULU", UiKit.GREEN, "play", _play], ["ÇOK OYUNCULU", UiKit.BLUE, "bag", _open_multi]]:
+		var b: Button = UiKit.button(it[0], it[1], 30, it[2], Vector2(0, 70))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(it[3])
+		r.add_child(b)
+
+
+func _open_multi() -> void:
+	var v: VBoxContainer = _window("ÇOK OYUNCULU", UiKit.BLUE)
+	_name_row(v)
+	var h: Button = UiKit.button("ODA KUR", UiKit.GREEN, 30, "home", Vector2(560, 64))
+	h.pressed.connect(func() -> void:
+		_message("ODA KURULUYOR...", "Arkadaşların için kod hazırlanıyor.")
+		Net.host_room())
+	v.add_child(h)
+	v.add_child(UiKit.label("Ya da arkadaşının 6 haneli oda kodunu yaz:", 22))
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	v.add_child(row)
+	var left: VBoxContainer = VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 14)
+	row.add_child(left)
+	var box: PanelContainer = UiKit.panel(Color(0.05, 0.05, 0.06), 10)
+	left.add_child(box)
+	_code = UiKit.label("", 52, UiKit.CASH, 6, true)
+	_code.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_code)
+	var join: Button = UiKit.button("KATIL", UiKit.ORANGE, 30, "play", Vector2(0, 64))
+	join.pressed.connect(func() -> void:
+		if _typed.length() == 6:
+			_join(_typed)
+		else:
+			Sfx.play("deny"))
+	left.add_child(join)
+	var pad: GridContainer = GridContainer.new()
+	pad.columns = 3
+	row.add_child(pad)
+	for k: String in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "SİL", "0"]:
+		var b: Button = UiKit.button(k, UiKit.SLATE, 24, "", Vector2(76, 52))
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(_type.bind(k))
+		pad.add_child(b)
+	_typed = ""
+	_type("")
+
+
+var _code: Label
+var _typed: String = ""
+
+
+func _type(k: String) -> void:
+	if k == "SİL":
+		_typed = _typed.left(-1)
+	elif _typed.length() < 6:
+		_typed += k
+	_code.text = _typed + "-".repeat(6 - _typed.length())
+
+
+## Oda kodu bilgisayarda klavyeyle de yazılabilir.
+func _input(event: InputEvent) -> void:
+	var k: InputEventKey = event as InputEventKey
+	if k and k.pressed and is_instance_valid(_code) and not get_viewport().gui_get_focus_owner() is LineEdit:
+		var c: String = char(k.unicode)
+		if c.length() == 1 and c >= "0" and c <= "9":
+			_type(c)
+		elif k.keycode == KEY_BACKSPACE:
+			_type("SİL")
+
+
+func _join(room: String) -> void:
+	_message("ODAYA BAĞLANILIYOR...", "Kod: %s" % room)
+	Net.join_room(room)
+
+
+func _message(title: String, text: String) -> void:
+	var v: VBoxContainer = _window(title, UiKit.BLUE)
+	var l: Label = UiKit.label(text, 24)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 600
+	v.add_child(l)
+
+
+func _show_notice(text: String) -> void:
+	notice = ""
+	_message("BAĞLANTI", text)
+
+
+## Oda ekranı: kod, iki takımın listesi, harita ve zorluk. Seçimleri yalnızca kurucu değiştirir.
+func _show_lobby() -> void:
+	if not Net.active() or Net.players.is_empty():
+		return
+	var host: bool = Net.mode == Net.Mode.HOST
+	var v: VBoxContainer = _window("ODA KODU: %s" % Net.code, UiKit.BLUE)
+	var teams: HBoxContainer = HBoxContainer.new()
+	teams.add_theme_constant_override("separation", 14)
+	v.add_child(teams)
+	for team: int in 2:
+		var p: PanelContainer = UiKit.panel(Soldier.TEAM_COLORS[team].darkened(0.72), 10)
+		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		teams.add_child(p)
+		var c: VBoxContainer = VBoxContainer.new()
+		c.add_theme_constant_override("separation", 0)
+		p.add_child(c)
+		c.add_child(UiKit.label(["MAVİ TAKIM", "KIRMIZI TAKIM"][team], 22, Soldier.TEAM_COLORS[team], 4, true))
+		var n: int = 0
+		for id: int in Net.players:
+			if int(Net.players[id]["team"]) == team:
+				n += 1
+				c.add_child(UiKit.label("%s%s%s" % [Net.players[id]["name"], "  (kurucu)" if id == 1 else "", "  - SEN" if id == Net.my_id() else ""], 21))
+		c.add_child(UiKit.label("+ %d bot" % (Net.TEAM_SIZE - n), 19, Color(1, 1, 1, 0.6)))
+	v.add_child(_map_cards(Net.map, host, func(i: int) -> void:
+		_save_choice("map", i)
+		Net.set_match(i, Net.level)))
+	if host:
+		_row(v, "Bot zorluğu").add_child(_choices(Bot.LEVEL_NAMES, Net.level, LEVEL_COLORS, 150, func(i: int) -> void:
+			_save_choice("difficulty", i)
+			Net.set_match(Net.map, i)))
+	else:
+		v.add_child(UiKit.label("Bot zorluğu: %s   ·   Kurucunun maçı başlatması bekleniyor..." % Bot.LEVEL_NAMES[Net.level], 21))
+	var r: HBoxContainer = HBoxContainer.new()
+	r.add_theme_constant_override("separation", 12)
+	v.add_child(r)
+	var link: Button = UiKit.button("DAVET LİNKİNİ KOPYALA", UiKit.SLATE, 20, "", Vector2(270, 58))
+	link.pressed.connect(func() -> void:
+		DisplayServer.clipboard_set(Net.SITE + Net.code)
+		(link.find_child("Text", true, false) as Label).text = "KOPYALANDI!")
+	r.add_child(link)
+	var sw: Button = UiKit.button("TAKIM DEĞİŞTİR", UiKit.ORANGE, 20, "", Vector2(210, 58))
+	sw.pressed.connect(Net.switch_team)
+	r.add_child(sw)
+	if host:
+		var go: Button = UiKit.button("BAŞLAT", UiKit.GREEN, 28, "play", Vector2(0, 58))
+		go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		go.pressed.connect(Net.start_match)
+		r.add_child(go)
+
+
+func _name_row(v: VBoxContainer) -> void:
+	var e: LineEdit = LineEdit.new()
+	e.text = GameData.player_name
+	e.max_length = 16
+	e.custom_minimum_size = Vector2(300, 44)
+	e.add_theme_font_size_override("font_size", 22)
+	e.text_changed.connect(func(t: String) -> void:
+		GameData.player_name = t.strip_edges() if t.strip_edges() != "" else "Oyuncu"
+		GameData.save_game())
+	_row(v, "Oyuncu adı").add_child(e)
 
 
 func _open_shop() -> void:
@@ -233,7 +470,7 @@ func _window(title: String, col: Color) -> VBoxContainer:
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t)
 	var x: Button = UiKit.button("KAPAT", UiKit.RED, 20, "", Vector2(0, 46))
-	x.pressed.connect(_close)
+	x.pressed.connect(_back)
 	head.add_child(x)
 	return v
 
@@ -246,7 +483,21 @@ func _close() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_pressed() and (event as InputEventKey).keycode == KEY_ESCAPE:
-		_close()
+		_back()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:  # telefonun geri tuşu
+		if is_instance_valid(_popup):
+			_back()
+		else:
+			get_tree().quit()
+
+
+func _back() -> void:
+	if Net.active():
+		Net.leave()
+	_close()
 
 
 func _open_inventory() -> void:
@@ -291,16 +542,7 @@ func _open_scores() -> void:
 
 func _open_settings() -> void:
 	var v: VBoxContainer = _window("AYARLAR", UiKit.SLATE)
-	var name_row: HBoxContainer = _row(v, "Oyuncu adı")
-	var e: LineEdit = LineEdit.new()
-	e.text = GameData.player_name
-	e.max_length = 16
-	e.custom_minimum_size = Vector2(300, 44)
-	e.add_theme_font_size_override("font_size", 22)
-	e.text_changed.connect(func(t: String) -> void:
-		GameData.player_name = t.strip_edges() if t.strip_edges() != "" else "Oyuncu"
-		GameData.save_game())
-	name_row.add_child(e)
+	_name_row(v)
 	for s: Array in [["Müzik", "music", 0.0, 1.0], ["Efektler", "sfx", 0.0, 1.0], ["Fare hassasiyeti", "sensitivity", 0.3, 2.5]]:
 		var h: HSlider = HSlider.new()
 		h.min_value = s[2]

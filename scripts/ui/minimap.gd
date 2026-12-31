@@ -21,7 +21,7 @@ func _draw() -> void:
 	var c: Vector2 = size / 2
 	var k: float = size.x / 2 / VIEW
 	var pp: Vector2 = Vector2(game.player.global_position.x, game.player.global_position.z)
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.25, 0.2, 0.18) if game.arena.ruined_world else Color(0.34, 0.42, 0.24))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.25, 0.2, 0.18) if game.arena.ruined_world else game.arena.map["mini"])
 	var xf: Transform2D = Transform2D(0.0, c) * Transform2D(game.player.yaw, Vector2.ZERO) * Transform2D(0.0, Vector2(k, k), 0.0, Vector2.ZERO) * Transform2D(0.0, -pp)
 	draw_set_transform_matrix(xf)
 	for pass_: int in 2:  # önce yollar, sonra binalar
@@ -35,7 +35,7 @@ func _draw() -> void:
 	draw_rect(Rect2(-Arena.HALF_X, -Arena.HALF_Z, Arena.HALF_X * 2, Arena.HALF_Z * 2), Color(0.9, 0.9, 0.9, 0.6), false, 0.6)
 	for s: Soldier in game.soldiers:
 		if s.alive and s != game.player:
-			if s.team == 0 or s.global_position.distance_to(game.player.global_position) < 26.0:
+			if s.team == game.my_team or s.global_position.distance_to(game.player.global_position) < 26.0:
 				draw_circle(Vector2(s.global_position.x, s.global_position.z), 1.7, Soldier.TEAM_COLORS[s.team])
 	if game.strike_target != Vector3.INF:
 		var t: Vector2 = Vector2(game.strike_target.x, game.strike_target.z)

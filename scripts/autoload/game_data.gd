@@ -12,13 +12,13 @@ const MAX_SCORES: int = 8
 var bombs: Array[BombType] = [
 	preload("res://resources/small.tres"), preload("res://resources/medium.tres"), preload("res://resources/big.tres"),
 ]
-var player_name: String = "Oyuncu_123"
+var player_name: String = "Oyuncu_%d" % randi_range(100, 999)
 var money: int = 10000
 var xp: int = 0
 var inventory: Dictionary = {"small": 3, "medium": 1, "big": 0}
 var scores: Array = []
 var stats: Dictionary = {"matches": 0, "wins": 0, "kills": 0, "bombs": 0}
-var settings: Dictionary = {"music": 0.6, "sfx": 0.8, "sensitivity": 1.0, "quality": 2}
+var settings: Dictionary = {"music": 0.6, "sfx": 0.8, "sensitivity": 1.0, "quality": 2, "map": 0, "difficulty": 1}
 ## Biten maçın özeti; zafer ekranı bunu okur.
 var last_match: Dictionary = {}
 ## Testler kayıt dosyasını bozmasın diye kapatılabilir.
@@ -79,7 +79,7 @@ func rank_progress() -> float:
 
 
 ## Maç sonucunu işler: ödül verir, istatistik ve skor tablosunu günceller.
-func finish_match(result: String, kills: int, bombs_used: int, blue: int, red: int) -> void:
+func finish_match(result: String, kills: int, bombs_used: int, blue: int, red: int, team: int = 0) -> void:
 	var score: int = kills * 150 + bombs_used * 200 + (500 if result == "win" else 0)
 	var cash: int = 1500 if result == "win" else (750 if result == "draw" else 400)
 	var gained: int = 250 if result == "win" else 100
@@ -92,7 +92,7 @@ func finish_match(result: String, kills: int, bombs_used: int, blue: int, red: i
 		stats["wins"] = int(stats["wins"]) + 1
 	add_score(player_name, score)
 	last_match = {"result": result, "score": score, "bombs": bombs_used, "kills": kills, "cash": cash, "xp": gained,
-		"blue": blue, "red": red, "promoted": rank_index() > old_rank}
+		"blue": blue, "red": red, "team": team, "promoted": rank_index() > old_rank}
 	save_game()
 
 

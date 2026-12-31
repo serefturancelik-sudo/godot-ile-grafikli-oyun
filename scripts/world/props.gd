@@ -31,6 +31,15 @@ static func mesh(kind: String) -> Mesh:
 			"rock": _rock(k)
 			"watertower": _watertower(k)
 			"tank": _tank(k)
+			"boulder": _boulder(k)
+			"palm": _palm(k)
+			"snowpine": _pine(k, true)
+			"cont_red": _container(k, 0.0, Color(0.78, 0.24, 0.18))
+			"cont_blue": _container(k, 0.0, Color(0.18, 0.42, 0.72))
+			"cont_green": _container(k, 0.0, Color(0.22, 0.52, 0.36))
+			"cont_stack":
+				_container(k, 0.0, Color(0.86, 0.56, 0.16))
+				_container(k, 2.6, Color(0.55, 0.6, 0.66))
 		_cache[kind] = k.commit()
 	return _cache[kind]
 
@@ -257,11 +266,58 @@ static func _pole(k: MeshKit) -> void:
 			k.cyl("gloss", Vector3(x, y + 0.16, 0), 0.05, 0.18, Color(0.3, 0.4, 0.4), Vector3.ZERO, 6)
 
 
-static func _pine(k: MeshKit) -> void:
+## Yük konteyneri: oluklu yan duvarlar, köşe direkleri ve kapı kolları.
+static func _container(k: MeshKit, y: float, col: Color) -> void:
+	k.box("metal", Vector3(0, y + 1.3, 0), Vector3(2.36, 2.44, 5.96), col * 0.82)
+	for s: float in [-1.0, 1.0]:
+		for i: int in 14:
+			k.box("metal", Vector3(s * 1.19, y + 1.3, -2.7 + i * 0.415), Vector3(0.09, 2.2, 0.2), col, 0.02)
+		for i: int in 5:
+			k.box("metal", Vector3(-0.92 + i * 0.46, y + 1.3, s * 2.99), Vector3(0.2, 2.2, 0.08), col, 0.02)
+		for z: float in [-1.0, 1.0]:
+			k.box("metal", Vector3(s * 1.17, y + 1.3, z * 2.97), Vector3(0.18, 2.6, 0.18), col * 0.62, 0.02)
+		k.box("metal", Vector3(s * 1.17, y + 2.52, 0), Vector3(0.16, 0.16, 6.0), col * 0.62)
+		k.box("metal", Vector3(s * 1.17, y + 0.1, 0), Vector3(0.16, 0.18, 6.0), col * 0.62)
+	for x: float in [-0.25, 0.25]:
+		k.pipe("metal", Vector3(x, y + 0.2, 3.07), Vector3(x, y + 2.4, 3.07), 0.035, Color(0.8, 0.8, 0.82))
+
+
+## Siper olacak kadar büyük kaya kümesi.
+static func _boulder(k: MeshKit) -> void:
+	var c: Color = Color(0.95, 0.72, 0.52)
+	k.sphere("concrete", Vector3(-0.5, 0.9, 0), 1.75, c, 0.95, 7)
+	k.sphere("concrete", Vector3(1.1, 0.6, 0.4), 1.3, c * 0.92, 0.9, 6)
+	k.sphere("concrete", Vector3(0.5, 0.35, -1.0), 0.95, c * 0.85, 0.8, 6)
+	k.sphere("concrete", Vector3(-1.5, 0.2, 1.1), 0.7, c * 0.9, 0.8, 5)
+
+
+static func _palm(k: MeshKit) -> void:
+	var p: Vector3 = Vector3.ZERO
+	for i: int in 8:  # hafif eğik, boğumlu gövde
+		var q: Vector3 = p + Vector3(0.05 + i * 0.022, 0.68, 0.03)
+		k.pipe("wood", p, q, 0.2 - i * 0.011, Color(0.72, 0.55, 0.38) * (1.0 if i % 2 else 0.86), 8)
+		p = q
+	for i: int in 9:
+		var a: float = i * TAU / 9
+		var d: Vector3 = Vector3(sin(a), 0, cos(a))
+		var from: Vector3 = p
+		for j: int in 4:
+			var to: Vector3 = p + d * (0.75 * (j + 1)) + Vector3.UP * (0.42 * (j + 1) - 0.23 * (j + 1) * (j + 1))
+			var mid: Vector3 = (from + to) / 2
+			var slope: float = atan2(to.y - from.y, 0.75)
+			k.box("leaf", mid, Vector3(0.62 - j * 0.12, 0.05, (to - from).length() + 0.08), Color(0.36, 0.5, 0.2) * (1.0 - j * 0.07), 0.0, Vector3(-slope, a, 0))
+			from = to
+	k.sphere("wood", p + Vector3(0.1, -0.15, 0.12), 0.17, Color(0.4, 0.26, 0.16), 1.0, 7)
+	k.sphere("wood", p + Vector3(-0.12, -0.18, 0.05), 0.17, Color(0.4, 0.26, 0.16), 1.0, 7)
+
+
+static func _pine(k: MeshKit, snow: bool = false) -> void:
 	k.cyl("wood", Vector3(0, 0.7, 0), 0.24, 1.5, Color(0.5, 0.36, 0.26), Vector3.ZERO, 7, 0.18)
 	for i: int in 5:
 		var r: float = 1.9 - i * 0.34
 		var g: Color = Color(0.16, 0.31, 0.17).lerp(Color(0.29, 0.46, 0.23), i / 4.0)
+		if snow:  # dalların üstünde kar
+			k.lathe("plaster", Vector3(0, 1.52 + i * 0.98, 0), PackedVector2Array([Vector2(0, 1.6), Vector2(r * 0.42, 0.66), Vector2(r * 0.8, 0.14), Vector2(r * 0.6, 0.1)]), 9, Color(1.15, 1.2, 1.28), Vector3(0, i * 0.5, 0.03 * (i % 2)))
 		k.lathe("dirt", Vector3(0, 1.4 + i * 0.98, 0), PackedVector2Array([Vector2(0, 1.55), Vector2(r * 0.45, 0.6), Vector2(r, -0.12), Vector2(r * 0.35, 0.05)]), 9, g * 2.3, Vector3(0, i * 0.5, 0.03 * (i % 2)))
 
 

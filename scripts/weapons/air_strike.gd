@@ -60,7 +60,7 @@ func _process(delta: float) -> void:
 		var f: float = (_t - APPROACH) / FALL_TIME
 		_drop.global_position = target + Vector3.UP * lerpf(PLANE_HEIGHT - 3.0, 1.0, f * f * 0.35 + f * 0.65)
 		_drop.rotation = Vector3(sin(_t * 2.0) * 0.08, _t * 0.25, cos(_t * 1.7) * 0.08)
-		if f >= 1.0:
+		if f >= 1.0 and is_inside_tree():
 			(get_parent() as MatchManager).explode(target, bomb, shooter)
 			queue_free()
 

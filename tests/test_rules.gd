@@ -1,6 +1,7 @@
 extends Node
 ## Otomatik testler (ekransız çalışır):
-## godot --headless --path . --fixed-fps 60 res://tests/test_rules.tscn -- [rules|play|match|touch|camera]
+## godot --headless --path . --fixed-fps 60 res://tests/test_rules.tscn -- [rules|play|match|touch|camera|maps|level|host|client]
+## host ve client aynı anda iki ayrı işlemde açılır; bkz. tests/ag_testi.sh
 
 var passed: int = 0
 var failed: int = 0
@@ -29,6 +30,10 @@ func run() -> void:
 		"match": await test_match()
 		"touch": await test_touch()
 		"camera": await test_camera()
+		"maps": await test_maps()
+		"level": await test_level(int(a[1]), int(a[2]))
+		"host": await test_host()
+		"client": await test_client()
 	print("SONUÇ %s: %d geçti, %d kaldı" % [what, passed, failed])
 	get_tree().quit(1 if failed else 0)
 
@@ -283,3 +288,147 @@ func camera_steps(pl: Player, n: int) -> Vector2:
 		last = pl.camera.global_position
 		r = Vector2(minf(r.x, step), maxf(r.y, step))
 	return r
+
+
+## Her haritada iki üs, sığınaklar ve eşyalar birbirine ulaşabilmeli.
+func test_maps() -> void:
+	for i: int in MapDef.ALL.size():
+		GameData.settings["map"] = i
+		var g: MatchManager = await open_match()
+		var a: Arena = g.arena
+		var ok: bool = true
+		for t: int in 2:
+			for n: int in Net.TEAM_SIZE:
+				var from: Vector3 = a.spawn_point(t, n)
+				ok = ok and a.nav.is_free(from)
+				for goal: Vector3 in [a.spawn_point(1 - t, n), a.bunkers[0].position, a.bunkers[1].position]:
+					var p: PackedVector3Array = a.nav.path(from, goal)
+					ok = ok and p.size() > 5 and p[-1].distance_to(goal) < 4.0
+		check(ok, "%s: doğuş noktaları açık, iki üs ve sığınaklar bağlantılı" % MapDef.ALL[i]["name"])
+		var near: int = 0
+		await wait(24.0)
+		for s: Soldier in g.soldiers:
+			near += int(s != g.player and absf(s.global_position.z) < 60.0)
+		check(near >= 7, "%s: botlar cepheye ulaşır (%d/11)" % [MapDef.ALL[i]["name"], near])
+
+
+## Hareketsiz oyuncu, seçilen zorlukta ne kadar hasar alıyor? Botların farkını ölçer.
+func test_level(level: int, map: int) -> void:
+	GameData.settings["difficulty"] = level
+	GameData.settings["map"] = map
+	var g: MatchManager = await open_match()
+	g._red_launched = true
+	g.player._protect = 1e9
+	while g.time_left > 60.0 and g.running:
+		await wait(0.5)
+	print("ZORLUK %s, harita %d: mavi %d - kırmızı %d" % [Bot.LEVEL_NAMES[level], map, g.score[0], g.score[1]])
+
+
+func until(what: Callable, seconds: float) -> bool:
+	var t: float = 0.0
+	while not what.call() and t < seconds:
+		await wait(0.05)
+		t += 0.05
+	return what.call()
+
+
+func net_match() -> MatchManager:
+	await until(func() -> bool: return get_tree().current_scene is MatchManager and Net.game == get_tree().current_scene and Net.game.running, 40.0)
+	return Net.game
+
+
+func test_host() -> void:
+	GameData.player_name = "Kurucu"
+	GameData.settings["map"] = 1
+	Net.host_room()
+	Net.code = "123456"
+	Net._connect_signal(Net.ROOM_PREFIX + "123456")
+	check(await until(func() -> bool: return Net.players.size() == 2, 20.0), "oda kurulur, ikinci oyuncu girer")
+	Net.set_match(2, 2)
+	await wait(0.5)
+	Net.start_match()
+	var g: MatchManager = await net_match()
+	check(g.running and g.my_team == 0 and g.soldiers[6] is NetSoldier and g.soldiers[1] is Bot, "maç başlar, konuk kırmızı takımda, boş yerler bot")
+	for s: Soldier in g.soldiers:
+		if not s is NetSoldier and s != g.player:
+			s.set_physics_process(false)
+	var guest: NetSoldier = g.soldiers[6]
+	var from: Vector3 = guest.global_position
+	check(await until(func() -> bool: return guest.global_position.distance_to(from) > 4.0, 8.0), "konuğun yürüyüşü kurucuda görünür")
+	g.soldiers[3]._protect = 0.0
+	g.soldiers[3].global_position = Vector3(0, 0.1, -40)
+	check(await until(func() -> bool: return g.score[1] == 1, 12.0), "konuğun tüfeğiyle elenen bot kurucuda sayılır (canı kurucu hesaplar)")
+	check(await until(func() -> bool: return g.strike != null, 8.0), "konuğun hava saldırısı kurucuda başlar")
+	await until(func() -> bool: return g.strike == null, 10.0)
+	check(g._zones.size() == 1, "orta bomba patlar")
+	guest._protect = 0.0
+	guest.take_damage(500.0, g.player, "TÜFEK")
+	var life: int = guest.lives
+	check(not guest.alive and await until(func() -> bool: return guest.alive and guest.lives == life + 1, 8.0), "konuk elenir ve yeniden doğar")
+	check(await until(func() -> bool: return g.danger, 8.0), "konuğun büyük bombası kurucuda fırlar")
+	check(await until(func() -> bool: return g.arena.ruined_world and not g.frozen, 50.0), "büyük bomba patlar, harita küle döner")
+	g._red_launched = true
+	g.time_left = 0.1
+	check(await until(func() -> bool: return get_tree().current_scene is VictoryScreen, 8.0) and Net.players.size() == 2, "maç biter, oda açık kalır")
+	await wait(3.0)  # konuk da sonuç ekranını görsün
+	Net.start_match()
+	g = await net_match()
+	guest = g.soldiers[6]
+	check(await until(func() -> bool: return guest.peer == 0, 20.0) and not guest.remote, "konuk çıkınca yerini bot alır")
+	from = guest.global_position
+	await wait(5.0)
+	check(guest.global_position.distance_to(from) > 3.0, "yerine geçen bot oynamaya devam eder")
+
+
+func test_client() -> void:
+	GameData.player_name = "Konuk"
+	GameData.money = 10000
+	GameData.inventory = {"small": 2, "medium": 1, "big": 1}
+	await wait(2.0)
+	Net.join_room("123456")
+	check(await until(func() -> bool: return Net.players.size() == 2, 20.0), "kodla odaya girilir")
+	check(await until(func() -> bool: return Net.map == 2 and Net.level == 2, 5.0), "kurucunun harita ve zorluk seçimi gelir")
+	var g: MatchManager = await net_match()
+	var pl: Player = g.player
+	check(g.my_team == 1 and pl.global_position.z < -60.0 and g.soldiers[0].display_name == "Kurucu" and g.arena.map["snow"], "kırmızı üste, doğru haritada doğar")
+	await wait(1.0)
+	key(KEY_W, true)
+	await wait(1.6)
+	key(KEY_W, false)
+	var foe: Soldier = g.soldiers[3]
+	check(await until(func() -> bool: return foe.global_position.distance_to(Vector3(0, 0.1, -40)) < 0.5, 10.0), "botların yeri konukta güncellenir")
+	pl.global_position = Vector3(0, 0.1, -54)
+	pl.yaw = PI
+	await wait(0.4)
+	pl.camera.look_at(foe.global_position + Vector3.UP * 1.2)
+	pl.pitch = pl.camera.rotation.x
+	pl.yaw = pl.camera.rotation.y
+	await wait(0.2)
+	mouse(true)
+	await until(func() -> bool: return not foe.alive, 4.0)
+	mouse(false)
+	await wait(0.4)
+	check(not foe.alive and g.score[1] == 1 and pl.kills == 1 and GameData.money == 10100, "eleme, skor ve 100 $ konuğa işler")
+	pl.select(2)
+	pl.pitch = -0.12
+	await wait(1.0)
+	mouse(true)
+	await wait(0.1)
+	mouse(false)
+	check(await until(func() -> bool: return g.strike != null, 3.0) and GameData.count(&"medium") == 0, "hava saldırısı isteği kabul edilir")
+	Net.ask_bomb(GameData.bomb(&"medium"), pl.eye(), Vector3.ZERO)
+	check(await until(func() -> bool: return GameData.count(&"medium") == 1, 3.0), "uçak yoldayken ikinci istek reddedilir, bomba geri verilir")
+	check(await until(func() -> bool: return g._zones.size() == 1, 12.0), "patlama ve radyasyon konukta görünür")
+	check(await until(func() -> bool: return not pl.alive, 5.0), "kurucunun verdiği hasar konuğu eler")
+	check(await until(func() -> bool: return pl.alive and pl.hp == 100.0, 8.0), "konuk yeniden doğar")
+	pl.select(3)
+	await wait(1.4)
+	mouse(true)
+	await wait(0.1)
+	mouse(false)
+	check(await until(func() -> bool: return g.danger, 4.0), "büyük bomba iki tarafta da geri sayar")
+	check(await until(func() -> bool: return g.arena.ruined_world, 50.0), "büyük bomba konukta da patlar")
+	check(await until(func() -> bool: return get_tree().current_scene is VictoryScreen, 25.0) and GameData.last_match["team"] == 1, "sonuç ekranı kendi takımına göre açılır")
+	g = await net_match()
+	await wait(2.0)
+	Net.leave()

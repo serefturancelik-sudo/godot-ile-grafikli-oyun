@@ -7,11 +7,8 @@ signal weapon_changed(slot: int)
 enum Slot { RIFLE, ROCKET, AIR, SILO }
 
 const SLOT_BOMB: Array[StringName] = [&"", &"small", &"medium", &"big"]
-const SLOT_ITEM: Array[String] = ["rifle", "launcher", "radio", "radio"]
 
-var slot: int = Slot.RIFLE
 var camera: Camera3D
-var yaw: float = 0.0
 var bombs_used: int = 0
 ## Dokunmatik denetimlerin yazdığı değerler.
 var touch_move: Vector2 = Vector2.ZERO
@@ -49,7 +46,7 @@ func respawn() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not alive or game.frozen or get_tree().paused:
+	if not alive or game.frozen or game.menu_open:
 		return
 	if event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION and not game.touch_mode:
 		look(event.relative.limit_length(220.0))  # bazı tarayıcılar arada dev sıçrama gönderir
@@ -86,8 +83,9 @@ func current_bomb() -> BombType:
 
 func think(delta: float) -> void:
 	_bomb_cooldown -= delta
-	var input: Vector2 = touch_move
-	if input == Vector2.ZERO:
+	var busy: bool = game.menu_open  # mağaza veya duraklatma açıkken asker durur
+	var input: Vector2 = Vector2.ZERO if busy else touch_move
+	if input == Vector2.ZERO and not busy:
 		input.x = _axis(KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT)
 		input.y = _axis(KEY_W, KEY_UP, KEY_S, KEY_DOWN)
 		input = input.limit_length(1.0)
@@ -97,11 +95,10 @@ func think(delta: float) -> void:
 	var dir: Vector3 = Basis(Vector3.UP, yaw) * Vector3(input.x, 0, input.y)
 	velocity.x = move_toward(velocity.x, dir.x * speed, delta * 45.0)
 	velocity.z = move_toward(velocity.z, dir.z * speed, delta * 45.0)
-	if is_on_floor() and (Input.is_physical_key_pressed(KEY_SPACE) or touch_jump):
+	if is_on_floor() and not busy and (Input.is_physical_key_pressed(KEY_SPACE) or touch_jump):
 		velocity.y = 7.6
 	touch_jump = false
-	var ui_blocked: bool = game.touch_mode
-	var fire: bool = touch_fire or (not ui_blocked and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+	var fire: bool = not busy and (touch_fire or not game.touch_mode and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
 	var aim: Vector3 = aim_point()
 	if slot == Slot.RIFLE:
 		if fire:
@@ -139,22 +136,24 @@ func _use_bomb(aim: Vector3) -> void:
 		_bomb_cooldown = 0.4
 		Events.chat.emit("Sistem", "%s bomba kalmadı. Mağaza için B tuşuna bas." % bomb.title, Color(1, 0.8, 0.3))
 		return
-	if not game.can_use(bomb):
+	var no: String = game.refusal(bomb)
+	if no != "":
+		Events.chat.emit("Sistem", no, Color(1, 0.7, 0.4))
 		Sfx.play("deny")
 		_bomb_cooldown = 0.4
 		return
 	GameData.use_bomb(bomb.id)
 	bombs_used += 1
 	_bomb_cooldown = 1.2
-	match bomb.delivery:
-		BombType.Delivery.ROCKET:
-			model.recoil(3.0)
-			Fx.muzzle_flash(model.muzzle, 2.0)
-			game.fire_rocket(self, model.muzzle.global_position, aim, bomb)
-		BombType.Delivery.AIR_STRIKE:
-			game.call_air_strike(self, ground_target(aim), bomb)
-		BombType.Delivery.SILO:
-			game.launch_big(self, bomb)
+	if bomb.delivery == BombType.Delivery.ROCKET:
+		model.recoil(3.0)
+		Fx.muzzle_flash(model.muzzle, 2.0)
+	else:
+		aim = ground_target(aim)
+	if game.host:
+		game.use_bomb(self, model.muzzle.global_position, aim, bomb)
+	else:
+		Net.ask_bomb(bomb, model.muzzle.global_position, aim)
 
 
 func on_hit(victim: Soldier) -> void:
@@ -165,22 +164,34 @@ func take_damage(amount: float, source: Soldier, weapon: String) -> void:
 	var before: float = hp
 	super.take_damage(amount, source, weapon)
 	if hp < before:
-		Events.player_hurt.emit(before - hp)
-		if weapon != "RADYASYON":
-			Sfx.play("hurt", -4.0)
+		_feel_hit(before - hp, weapon != "RADYASYON")
 
 
-func _die(source: Soldier, weapon: String) -> void:
+func _feel_hit(amount: float, sound: bool) -> void:
+	Events.player_hurt.emit(amount)
+	if sound:
+		Sfx.play("hurt", -4.0)
+
+
+func fall() -> void:
 	_marker.visible = false
 	touch_fire = false
-	super._die(source, weapon)
+	super.fall()
+
+
+## Çok oyunculuda can kurucudan gelir; azaldıysa ekranı kızart.
+func sync(pos: Vector3, p_yaw: float, p_pitch: float, p_hp: float, flags: int, p_lives: int, p_kills: int) -> void:
+	var before: float = hp
+	super.sync(pos, p_yaw, p_pitch, p_hp, flags, p_lives, p_kills)
+	if alive and hp < before - 0.5:
+		_feel_hit(before - hp, game.radiation_at(global_position) == 0.0)
 
 
 func _process(delta: float) -> void:
 	super._process(delta)
 	if alive:
 		visual.global_rotation.y = yaw
-	var want_zoom: bool = alive and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not game.touch_mode
+	var want_zoom: bool = alive and not game.menu_open and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not game.touch_mode
 	_zoom = move_toward(_zoom, 1.0 if want_zoom else 0.0, delta * 6.0)
 	_place_camera(delta)
 

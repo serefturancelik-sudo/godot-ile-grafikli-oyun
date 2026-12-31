@@ -3,17 +3,30 @@ extends CharacterBody3D
 ## Oyuncu ve botların ortak atası: can, hareket, tüfek, ölüm ve yeniden doğuş.
 ## Player ve Bot bu sınıftan türer; yalnızca KARAR verme biçimleri farklıdır.
 
+enum Hit { NONE, ENEMY, WALL }
+
 const MAX_HP: float = 100.0
 const GRAVITY: float = 22.0
 const RUN_SPEED: float = 6.2
 const RIFLE_RANGE: float = 110.0
 const MAG_SIZE: int = 30
 const RELOAD_TIME: float = 1.6
+## İnsan oyuncunun mermi hasarı.
+const HUMAN_DAMAGE: float = 17.0
+const SLOT_ITEM: Array[String] = ["rifle", "launcher", "radio", "radio"]
 const TEAM_COLORS: Array[Color] = [Color(0.35, 0.68, 1.0), Color(1.0, 0.36, 0.32)]
 
 var team: int = 0
 var display_name: String = "Asker"
 var index: int = 0
+## Maçtaki numarası (0-11); her cihazda aynıdır.
+var id: int = 0
+## Askeri yöneten cihaz (0 = bot).
+var peer: int = 0
+## Kaçıncı doğuşu olduğu; eski konum paketlerini ayıklamaya yarar.
+var lives: int = 0
+var slot: int = 0
+var yaw: float = 0.0
 var hp: float = MAX_HP
 var alive: bool = true
 var kills: int = 0
@@ -28,13 +41,15 @@ var _to: Vector3
 var pitch: float = 0.0
 ## Mermi sapması (radyan).
 var spread: float = 0.012
-var rifle_damage: float = 17.0
+var rifle_damage: float = HUMAN_DAMAGE
 var fire_interval: float = 0.11
 var _cooldown: float = 0.0
 var _reload: float = 0.0
 var _since_hit: float = 99.0
 var _protect: float = 0.0
 var _radiation_tick: float = 0.0
+var _tag: Label3D
+var _mismatch: int = 0
 
 
 func setup(p_game: MatchManager, p_team: int, p_index: int, p_name: String) -> void:
@@ -70,9 +85,8 @@ func _physics_process(delta: float) -> void:
 	if not alive:
 		velocity = velocity.move_toward(Vector3(0, velocity.y, 0), delta * 12.0)
 	elif not game.frozen:
-		if _since_hit > 5.0 and hp < MAX_HP:
-			hp = minf(MAX_HP, hp + 9.0 * delta)
-		_take_radiation(delta)
+		if game.host:
+			_tick_health(delta)
 		think(delta)
 	else:
 		velocity.x = 0.0
@@ -83,6 +97,13 @@ func _physics_process(delta: float) -> void:
 	_to = global_position
 	model.move_speed = Vector2(velocity.x, velocity.z).length() if alive and is_on_floor() else 0.0
 	model.aim_pitch = pitch
+
+
+## İyileşme ve radyasyon. Yalnızca hakem olan cihazda çalışır.
+func _tick_health(delta: float) -> void:
+	if _since_hit > 5.0 and hp < MAX_HP:
+		hp = minf(MAX_HP, hp + 9.0 * delta)
+	_take_radiation(delta)
 
 
 func _process(_delta: float) -> void:
@@ -129,21 +150,27 @@ func shoot_at(target: Vector3) -> bool:
 	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, from + dir * RIFLE_RANGE, 3, [get_rid()])
 	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
 	var end: Vector3 = hit.get("position", from + dir * RIFLE_RANGE)
+	var victim: Soldier = hit["collider"] as Soldier if hit else null
+	var normal: Vector3 = hit.get("normal", Vector3.UP)
+	var enemy_hit: bool = victim != null and victim.team != team
+	var head: bool = enemy_hit and end.y - victim.global_position.y > 1.55
+	var kind: int = Hit.ENEMY if enemy_hit else (Hit.WALL if hit and victim == null else Hit.NONE)
+	show_shot(end, normal, kind)
+	Net.shot(self, end, normal, kind, victim.id if enemy_hit else -1, head)
+	if enemy_hit:
+		victim.take_damage(rifle_damage * (2.0 if head else 1.0), self, "TÜFEK")
+		on_hit(victim)
+	return true
+
+
+## Atışın görüntüsü ve sesi (hasar yok); uzaktaki askerler için de kullanılır.
+func show_shot(end: Vector3, normal: Vector3, kind: int) -> void:
 	model.recoil()
 	Fx.muzzle_flash(model.muzzle)
 	Fx.tracer(game, model.muzzle.global_position, end)
-	Sfx.play_at("shot", from, -4.0, randf_range(0.92, 1.08))
-	if hit:
-		var victim: Soldier = hit["collider"] as Soldier
-		if victim:
-			if victim.team != team:
-				Fx.impact(game, end, hit["normal"], Color(1.0, 0.75, 0.3))
-				var head: bool = end.y - victim.global_position.y > 1.55
-				victim.take_damage(rifle_damage * (2.0 if head else 1.0), self, "TÜFEK")
-				on_hit(victim)
-		else:
-			Fx.impact(game, end, hit["normal"], Color(0.72, 0.66, 0.58))
-	return true
+	Sfx.play_at("shot", eye(), -4.0, randf_range(0.92, 1.08))
+	if kind != Hit.NONE:
+		Fx.impact(game, end, normal, Color(1.0, 0.75, 0.3) if kind == Hit.ENEMY else Color(0.72, 0.66, 0.58))
 
 
 func on_hit(_victim: Soldier) -> void:
@@ -151,7 +178,7 @@ func on_hit(_victim: Soldier) -> void:
 
 
 func take_damage(amount: float, source: Soldier, weapon: String) -> void:
-	if not alive or _protect > 0.0 or game.frozen and weapon != "BÜYÜK NÜKLEER":
+	if not game.host or not alive or _protect > 0.0 or game.frozen and weapon != "BÜYÜK NÜKLEER":
 		return
 	hp -= amount
 	_since_hit = 0.0
@@ -161,15 +188,23 @@ func take_damage(amount: float, source: Soldier, weapon: String) -> void:
 
 
 func _die(source: Soldier, weapon: String) -> void:
+	fall()
+	game.on_death(self, source, weapon)
+
+
+## Yere düşer. Çok oyunculuda her cihazda ayrı ayrı çağrılır.
+func fall() -> void:
 	alive = false
 	deaths += 1
 	collision_layer = 0
 	model.die()
-	game.on_death(self, source, weapon)
+	if _tag:
+		_tag.visible = false
 
 
 func respawn() -> void:
 	alive = true
+	lives += 1
 	hp = MAX_HP
 	ammo = MAG_SIZE
 	_reload = 0.0
@@ -179,6 +214,37 @@ func respawn() -> void:
 	global_position = game.arena.spawn_point(team, index)
 	rotation.y = 0.0 if team == 0 else PI
 	model.revive()
+	if _tag:
+		_tag.visible = team == game.my_team
+
+
+## Kurucudan gelen can ve durum. Kaçırılmış bir ölüm veya doğuş varsa düzeltir.
+func sync(_pos: Vector3, _p_yaw: float, _p_pitch: float, p_hp: float, flags: int, p_lives: int, p_kills: int) -> void:
+	kills = p_kills
+	var up: bool = flags & 1
+	_mismatch = 0 if up == alive and p_lives == lives else _mismatch + 1
+	if _mismatch == 0:
+		hp = p_hp
+	elif _mismatch > 10:
+		_mismatch = 0
+		if not up:
+			fall()
+		else:
+			game.respawn(self)
+		lives = p_lives
+
+
+func make_tag() -> void:
+	_tag = Label3D.new()
+	_tag.text = display_name
+	_tag.font_size = 40
+	_tag.outline_size = 12
+	_tag.pixel_size = 0.0065
+	_tag.position.y = 2.45
+	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_tag.modulate = TEAM_COLORS[team]
+	_tag.visible = team == game.my_team
+	add_child(_tag)
 
 
 func _take_radiation(delta: float) -> void:
