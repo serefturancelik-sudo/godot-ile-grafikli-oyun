@@ -23,13 +23,13 @@
 #define MSG_NOSIGNAL 0
 #endif
 
+enum : uint32_t { PART = 128 * 1024 };
 enum { MAX_CONN = 6, SEND_MS = 66, TIMEOUT_MS = 6000 };
 enum Mode : uint8_t { FREE, REQUEST, REPLY, SOCKET };
 
 struct Conn {
     int fd;
     Mode mode;
-    bool wants_page;
     int8_t player;
     uint8_t line_len, in_len;
     uint16_t out_pos, out_len;
@@ -40,9 +40,11 @@ struct Conn {
     uint8_t out[SNAPSHOT_MAX + 8];
 #ifdef HD
     NetFile file; // kalan kısım
-    bool wants_assets;
+    int part; // istenen resim parçası + 1
+    int8_t want; // 1: sayfa, 2: WebAssembly, 3: düz JavaScript
 #else
     FILE* file;
+    bool wants_page;
 #endif
 };
 struct Net {
@@ -116,11 +118,16 @@ static bool readable(int fd) {
     return net_select(fd + 1, &set, nullptr, nullptr, &none) > 0;
 }
 
+/** Gönderilemedi ama bağlantı duruyor: kart belleği dolunca ENOMEM gelir, az sonra yeniden denenir */
+static bool try_later(int sent) {
+    return sent == 0 || errno == EAGAIN || errno == EWOULDBLOCK || errno == ENOMEM || errno == ENOBUFS;
+}
+
 /** Bekleyen baytları gönderir. Bağlantı koptuysa false. */
 static bool flush(Conn* c) {
     while (c->out_pos < c->out_len) {
         const int sent = send(c->fd, c->out + c->out_pos, c->out_len - c->out_pos, MSG_DONTWAIT | MSG_NOSIGNAL);
-        if (sent <= 0) return sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+        if (sent <= 0) return try_later(sent);
         c->out_pos += sent;
     }
     c->out_pos = c->out_len = 0;
@@ -156,13 +163,28 @@ static void answer(Net* n, Conn* c) {
     }
     c->mode = REPLY;
 #ifdef HD
-    if (c->wants_assets) c->file = n->assets; else if (c->wants_page) c->file = n->page;
-    if (c->wants_assets) { // sayfadaki adresi içeriğe göre değişir, tarayıcı bir kez indirip saklayabilir
+    // Resimler 128 KB'lık parçalarla istenir: Wi-Fi kopunca yalnız o parça yeniden iner
+    const uint32_t from = c->part > 0 ? (uint32_t)(c->part - 1) * PART : 0;
+    if (c->part > 0 && c->part < 1000 && from < n->assets.size) {
+        c->file = { n->assets.data + from, n->assets.size - from < PART ? n->assets.size - from : PART };
+        // adresi içeriğe göre değişir, tarayıcı bir kez indirip saklayabilir
         put_text(c, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: max-age=31536000, immutable\r\nConnection: close\r\nContent-Length: ");
-        char size[16]; snprintf(size, sizeof(size), "%u\r\n\r\n", (unsigned)n->assets.size); put_text(c, size);
+        char size[16]; snprintf(size, sizeof(size), "%u\r\n\r\n", (unsigned)c->file.size); put_text(c, size);
         return;
     }
-    const bool found = c->file.size > 0;
+    if (c->want) {
+        // Sayfa dosyası: resimlerin boyu, 3 parçanın boyu (uint32), sonra gzip'li sayfa, wasm ve js art arda
+        uint32_t sizes[4], at = sizeof(sizes);
+        memcpy(sizes, n->page.data, sizeof(sizes));
+        for (int i = 1; i < c->want; i++) at += sizes[i];
+        c->file = { n->page.data + at, sizes[c->want] };
+        put_text(c, "HTTP/1.1 200 OK\r\nContent-Type: ");
+        put_text(c, c->want == 1 ? "text/html; charset=utf-8" : "application/octet-stream");
+        put_text(c, "\r\nContent-Encoding: gzip\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: ");
+        char size[16]; snprintf(size, sizeof(size), "%u\r\n\r\n", (unsigned)c->file.size); put_text(c, size);
+        return;
+    }
+    const bool found = false;
 #else
     if (c->wants_page) c->file = fopen(n->page, "rb");
     const bool found = c->file != nullptr;
@@ -181,9 +203,13 @@ static bool read_request(Net* n, Conn* c) {
             if (buffer[i] == '\n') {
                 c->line[c->line_len] = 0;
                 if (c->line_len == 0) { answer(n, c); break; }
-                if (starts(c->line, "get / ")) c->wants_page = true;
 #ifdef HD
-                if (starts(c->line, "get /veri.bin")) c->wants_assets = true;
+                if (starts(c->line, "get / ")) c->want = 1;
+                if (starts(c->line, "get /oyun.wasm")) c->want = 2;
+                if (starts(c->line, "get /oyun.js")) c->want = 3;
+                if (starts(c->line, "get /veri.bin?")) { const char* dot = strchr(c->line, '.'); dot = dot ? strchr(dot + 1, '.') : nullptr; c->part = dot ? atoi(dot + 1) + 1 : 0; }
+#else
+                if (starts(c->line, "get / ")) c->wants_page = true;
 #endif
                 if (starts(c->line, "sec-websocket-key: ")) { strncpy(c->key, c->line + 19, sizeof(c->key) - 1); }
                 c->line_len = 0;
@@ -199,7 +225,7 @@ static bool send_page(Conn* c) {
     if (c->out_len) return true;
     while (c->file.size) {
         const int sent = send(c->fd, c->file.data, c->file.size < 4096 ? c->file.size : 4096, MSG_DONTWAIT | MSG_NOSIGNAL);
-        if (sent <= 0) return sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+        if (sent <= 0) return try_later(sent);
         c->file.data += sent;
         c->file.size -= sent;
     }
@@ -306,6 +332,7 @@ Net* net_open(Game* game, const char* page) {
     n->page = page;
 #ifdef HD
     n->assets = assets;
+    memcpy(&n->assets.size, page.data, sizeof(uint32_t)); // kart bütün bölümü verir, dosyanın gerçek boyu sayfada yazar
 #endif
     for (Conn& c : n->conns) c.player = -1;
     n->port = 80;

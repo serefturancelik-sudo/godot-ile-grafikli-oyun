@@ -25,6 +25,7 @@ typedef struct Game Game;
 void game_set_assets(const uint8_t* data);
 /** Kutunun kendi Wi-Fi ağı; odada gösterilir */
 void game_set_wifi(const char* name, const char* password);
+void game_set_note(const char* text);
 extern const int CALIBRATION[3][2];
 void game_render_calibration(Game* game, uint16_t* out, int y0, int y1, int step);
 /** Menüdeki DOKUNMA düğmesine basıldıysa bir kez true döner */

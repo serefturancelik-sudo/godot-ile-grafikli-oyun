@@ -9,6 +9,8 @@ static const uint8_t* assets;
 void game_set_assets(const uint8_t* data) { assets = data; }
 static const char *wifi_name = "", *wifi_password = "";
 void game_set_wifi(const char* name, const char* password) { wifi_name = name; wifi_password = password; }
+static const char* note = "";
+void game_set_note(const char* text) { note = text; } // menünün altında görünen uyarı
 const int CALIBRATION[3][2] = { { 30, 30 }, { 290, 120 }, { 100, 210 } };
 static const Image* image(int id) { return (const Image*)(const void*)(assets + 8) + id; }
 static const uint8_t* pixels(int id) { return assets + image(id)->offset; }

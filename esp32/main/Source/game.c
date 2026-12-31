@@ -1306,6 +1306,7 @@ static void draw_menu(const Band* b) {
     button(b, 40, 198, 116, 34, "BAŞARIM", 2, C_BLUE_D); 
 #if defined(HD) && !defined(HD_KUCUK)
     button(b, 164, 198, 116, 34, "DOKUNMA", 2, C_RED_D);
+    if (*note) { rect(b, 0, 0, 320, 20, C_RED_D); text_c(b, 160, 6, note, 1, C_WHITE); } // önceki kapanışın nedeni
 #else
     button(b, 164, 198, 116, 34, "ÇIKIŞ", 2, C_RED_D);
 #endif

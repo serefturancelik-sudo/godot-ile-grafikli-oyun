@@ -19,7 +19,7 @@ Var olanlar: 4'e 4 maç (3 dakika), 3 harita, 3 bot zorluğu, roket (100 $), uç
 
 ## Birlikte oynama
 1. Kutuda oyunu aç, **BİRLİKTE**'ye bas. Ekranda bir adres çıkar (örneğin `192.168.1.20`).
-2. Aynı Wi-Fi'deki tablet veya PC'de Chrome'u aç, adresi başına `http://` koyarak yaz. Bir şey kurulmaz.
+2. Aynı Wi-Fi'deki tablet veya PC'de herhangi bir tarayıcıyı aç, adresi başına `http://` koyarak yaz. Bir şey kurulmaz. Yalnız oyun sürümünde önce kutunun kendi Wi-Fi ağına bağlan; tablet "internet yok" derse bağlı kal.
 3. Kutuda AYNI TAKIM veya KARŞI KARŞIYA'yı seç, **BAŞLAT**'a bas. Boş yerleri botlar doldurur.
 
 PC'de WASD, fare, 1-2-3 (bombalar) ve Shift (kay) kullanılır. Bu oda, Godot sürümünün internet odalarından ayrıdır; o sürümle aynı maça girilemez.
@@ -41,11 +41,16 @@ Ekran aynı anda tek dokunuş algılar. Bu yüzden asker düşmanı görünce ke
 
 Pinler oyunun kodunda yazmaz; oyun ekranı ve dokunmayı Tactility'den ister.
 
+## Dokunma ve çökme
+- `main/Source/dokunma.h`: çipin basınç ölçüsüne bakar, 5 okumanın ortancasını alır, iki kez doğrular. Denemesi: `testler/dokunma.cpp` (gürültülü sahte çip).
+- Yalnız oyun sürümünde dokunma kayarsa menüdeki **DOKUNMA**'ya bas ya da kutuyu ekrana parmağını basılı tutarak aç.
+- Aynı sürüm çökerse yeniden açılınca menünün üstünde nedenini yazar: `GÜÇ YETMEDİ` ya da `HATA` ve kod adresleri (`xtensa-esp32-elf-addr2line` ile okunur, başlarına `40` eklenir).
+
 ## Nasıl çalışıyor
 - `main/Source/game.c`: oyun mantığı ve çizim. Görüntü ışın atmayla (raycasting) oluşur: ekranın 320 sütununun her biri için bir ışın atılır, duvarın uzaklığı sütunun boyunu verir.
 - `main/Source/main.cpp`: ekran, dokunma ve kayıt. Bütün ekran 150 KB tuttuğu için görüntü 16 satırlık şeritlerle çizilir. Bir şerit ekrana giderken öteki hazırlanır.
-- `main/Source/net.cpp`: beklemeyen küçük HTTP ve WebSocket sunucusu. Oyun sayfasını SD karttan verir, saniyede 15 kez maçın durumunu yollar.
-- `web/`: aynı `game.c` dosyası WebAssembly'ye derlenir, yani tarayıcıda da aynı oyun kodu çalışır. `araclar/web_uret.py` tek dosyalık sayfayı (`assets/oyun.html.gz`) üretir.
+- `main/Source/net.cpp`: beklemeyen küçük HTTP ve WebSocket sunucusu. Oyun sayfasını verir, saniyede 15 kez maçın durumunu yollar.
+- `web/`: aynı `game.c` dosyası WebAssembly'ye derlenir, yani tarayıcıda da aynı oyun kodu çalışır. WebAssembly kapalıysa aynı kodun düz JavaScript hali iner (yaklaşık 18 kat yavaş). Resimler 128 KB'lık parçalarla iner, kopan parça yeniden istenir. Sayfaları `araclar/web_uret.py` üretir.
 - Maçın sahibi kutudur: can, para, vuruş ve botları o hesaplar. Bağlanan oyuncu kendi askerini yürütüp yerini bildirir, böylece gecikme yürüyüşte hissedilmez.
 - Botlar yolu BFS ile bulur: her kareye en yakın düşmanın (siren çalınca sığınağın) uzaklığı yazılır, bot küçülen sayıyı izler.
 - Yazı tipi `araclar/yazi_uret.py` ile üretilir.

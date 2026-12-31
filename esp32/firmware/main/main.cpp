@@ -1,5 +1,6 @@
 // Nükleer Savaşı: tek başına çalışan ESP32 yazılımı (Tactility gerekmez). Ekran, dokunma, kayıt ve Wi-Fi burada.
 // Oyunun kendisi ../../main/Source/game.c ve hd.h içinde.
+#include "dokunma.h"
 #include "game.h"
 #include "net.h"
 
@@ -10,6 +11,9 @@
 
 #include <driver/gpio.h>
 #include <driver/spi_master.h>
+#include <esp_attr.h>
+#include <esp_cpu_utils.h>
+#include <esp_debug_helpers.h>
 #include <esp_event.h>
 #include <esp_heap_caps.h>
 #include <esp_lcd_panel_io.h>
@@ -17,14 +21,17 @@
 #include <esp_mac.h>
 #include <esp_netif.h>
 #include <esp_partition.h>
+#include <esp_private/panic_internal.h>
 #include <esp_random.h>
 #include <esp_rom_sys.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <esp_wifi.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <xtensa_context.h>
 #include <nvs.h>
 #include <nvs_flash.h>
 
@@ -50,7 +57,9 @@ static bool IRAM_ATTR band_sent(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_even
 }
 
 static void command(int cmd, std::initializer_list<uint8_t> data = {}) {
-    ESP_ERROR_CHECK(esp_lcd_panel_io_tx_param(lcd, cmd, data.size() ? data.begin() : nullptr, data.size()));
+    alignas(4) uint8_t copy[16]; // DMA'nın okuyabildiği hizalı kopya: sürücü her komutta bellek ayırmasın
+    memcpy(copy, data.begin(), data.size());
+    while (esp_lcd_panel_io_tx_param(lcd, cmd, data.size() ? copy : nullptr, data.size()) != ESP_OK) vTaskDelay(1); // bellek bir an dolabilir
 }
 
 static bool open_display() {
@@ -131,7 +140,7 @@ static void send_band(int y, uint16_t* buffer) {
     xQueueSend(free_buffers, &buffer, portMAX_DELAY);
 #else
     xQueueSend(sending, &buffer, portMAX_DELAY);
-    ESP_ERROR_CHECK(esp_lcd_panel_io_tx_color(lcd, 0x2C, buffer, SCR_W * BAND * 2));
+    while (esp_lcd_panel_io_tx_color(lcd, 0x2C, buffer, SCR_W * BAND * 2) != ESP_OK) vTaskDelay(1);
 #endif
     xSemaphoreGive(lcd_lock);
 }
@@ -198,23 +207,19 @@ static int touch_command(uint8_t value) {
     return result >> 4 & 0xFFF; // ilk cevap biti saatin inişinde hazır olur
 }
 
+static TouchFilter touch;
 static bool read_raw(int* x, int* y) {
-    int sx[5], sy[5], n = 0;
+    const auto now = [] { return static_cast<uint32_t>(esp_timer_get_time() / 1000); };
     gpio_set_level(TOUCH_CS, 0);
-    for (int i = 0; i < 5; i++) {
-        const int rx = touch_command(0xD0), ry = touch_command(0x90);
-        if (rx <= 150 || rx >= 3950 || ry <= 150 || ry >= 3950) continue;
-        int k = n++;
-        for (; k > 0 && sx[k - 1] > rx; k--) sx[k] = sx[k - 1];
-        sx[k] = rx;
-        for (k = n - 1; k > 0 && sy[k - 1] > ry; k--) sy[k] = sy[k - 1];
-        sy[k] = ry;
+    touch.update(touch_command, now());
+    if (touch.waiting()) { // yeni dokunuş: hemen bir daha bak, kısa dokunuş kaçmasın
+        esp_rom_delay_us(3000);
+        touch.update(touch_command, now());
     }
     gpio_set_level(TOUCH_CS, 1);
-    if (n < 4 || sx[n - 1] - sx[0] > 400 || sy[n - 1] - sy[0] > 400) return false;
-    *x = sx[n / 2];
-    *y = sy[n / 2];
-    return true;
+    *x = touch.x;
+    *y = touch.y;
+    return touch.down;
 }
 
 static bool read_touch(int* x, int* y) {
@@ -238,7 +243,7 @@ static bool load(const char* key, void* data, size_t size) {
 }
 
 static void calibrate() {
-    while (true) {
+    for (int attempt = 1;; attempt++) {
         float rx[3], ry[3];
         for (int i = 0; i < 3; i++) {
             calibration_step = i;
@@ -262,7 +267,15 @@ static void calibrate() {
             c[1] = (q * ax - p * bx) / det;
             c[2] = CALIBRATION[0][k] - c[0] * rx[0] - c[1] * ry[0];
         }
-        store("dokunma", &calibration, sizeof(calibration));
+        // Her eksen çoğunlukla tek ham eksene bağlı olmalı, oranı da panele uymalı; yoksa bir hedef kaçmıştır
+        bool good = true;
+        for (const float* c : { calibration.x, calibration.y }) {
+            const float big = fmaxf(fabsf(c[0]), fabsf(c[1])), small = fminf(fabsf(c[0]), fabsf(c[1]));
+            const float want = c == calibration.x ? 320 / 3500.0f : 240 / 3500.0f;
+            if (small > big * 0.2f || big < want * 0.7f || big > want * 1.6f) good = false;
+        }
+        if (!good && attempt < 3) continue; // üçüncüde yine tutmazsa olduğu gibi kabul et: ekran bu sayfada kilitlenmesin
+        if (good) store("dokunma2", &calibration, sizeof(calibration));
         calibration_step = -1;
         return;
     }
@@ -286,6 +299,7 @@ static bool open_wifi() {
     config.ap.channel = 6;
     config.ap.authmode = WIFI_AUTH_WPA2_PSK;
     if (esp_wifi_set_mode(WIFI_MODE_AP) != ESP_OK || esp_wifi_set_config(WIFI_IF_AP, &config) != ESP_OK || esp_wifi_start() != ESP_OK) { esp_wifi_deinit(); return false; }
+    esp_wifi_set_max_tx_power(44); // 11 dBm: aynı odaya yeter, tam güçte USB'den çekilen akım kutuyu kapatabilir
     wifi_on = true;
     return true;
 }
@@ -296,9 +310,38 @@ static void close_wifi() {
     wifi_on = false;
 }
 
-extern const uint8_t page_start[] asm("_binary_oyun_hd_html_gz_start"), page_end[] asm("_binary_oyun_hd_html_gz_end");
+extern const uint8_t page_start[] asm("_binary_sayfa_bin_start"), page_end[] asm("_binary_sayfa_bin_end");
+
+// ---- Çökme kaydı: neden kapandığı yeniden açılınca menünün altında yazar -----------------------
+struct Crash { uint32_t magic, pc[6]; };
+static RTC_NOINIT_ATTR Crash crash;
+extern "C" void __real_esp_panic_handler(panic_info_t* info);
+extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t* info) {
+    const auto* f = static_cast<const XtExcFrame*>(info->frame);
+    if (f) {
+        esp_backtrace_frame_t t = {};
+        t.pc = f->pc; t.sp = f->a1; t.next_pc = f->a0;
+        for (uint32_t& pc : crash.pc) { pc = esp_cpu_process_stack_pc(t.pc); if (!esp_backtrace_get_next_frame(&t)) t.pc = 0; }
+        crash.magic = 0x4E534331;
+    }
+    __real_esp_panic_handler(info);
+}
+static const char* why_restarted() {
+    static char text[72];
+    const esp_reset_reason_t r = esp_reset_reason();
+    if (r == ESP_RST_BROWNOUT) return "GÜÇ YETMEDİ: USB KABLOSUNU VEYA ADAPTÖRÜ DEĞİŞTİR";
+    if (r != ESP_RST_PANIC && r != ESP_RST_INT_WDT && r != ESP_RST_TASK_WDT && r != ESP_RST_WDT) return "";
+    if (crash.magic == 0x4E534331) { // adreslerin son 6 hanesi; başları hep 0x40
+        int n = snprintf(text, sizeof(text), "HATA %d:", r);
+        for (const uint32_t pc : crash.pc) n += snprintf(text + n, sizeof(text) - n, " %06X", static_cast<unsigned>(pc & 0xFFFFFF));
+    }
+    else snprintf(text, sizeof(text), "HATA %d", r);
+    crash.magic = 0;
+    return text;
+}
 
 extern "C" void app_main() {
+    game_set_note(why_restarted());
     esp_err_t e = nvs_flash_init();
     if (e != ESP_OK) { nvs_flash_erase(); e = nvs_flash_init(); }
     ESP_ERROR_CHECK(e);
@@ -326,7 +369,7 @@ extern "C" void app_main() {
     load("kayit", &save, sizeof(save));
     game = game_create(&save, esp_random(), true);
     main_task = xTaskGetCurrentTaskHandle();
-    if (!game || !open_display() || xTaskCreatePinnedToCore(helper_task, "cizim", 4096, nullptr, 2, &helper, 0) != pdPASS) {
+    if (!game || !open_display() || xTaskCreatePinnedToCore(helper_task, "cizim", 6144, nullptr, 2, &helper, 0) != pdPASS) {
         ESP_LOGE(TAG, "Bellek yetmedi");
         return;
     }
@@ -335,7 +378,9 @@ extern "C" void app_main() {
     draw_frame();
     command(0x29); // ilk resim hazır, ekranı aç
 #ifndef NS_TEST
-    if (!load("dokunma", &calibration, sizeof(calibration))) calibrate();
+    bool held = true; // açılışta parmak basılıysa dokunma ayarı yeniden yapılır
+    for (int i = 0, x, y; i < 8; i++) { if (!read_raw(&x, &y) && i > 2) held = false; vTaskDelay(pdMS_TO_TICKS(25)); }
+    if (!load("dokunma2", &calibration, sizeof(calibration)) || held) calibrate();
 #endif
 
     Net* net = nullptr;

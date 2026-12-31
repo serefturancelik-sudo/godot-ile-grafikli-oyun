@@ -29,7 +29,7 @@
 
 #ifdef HD_KUCUK // Tactility'nin içindeki sürüm: resimler ve sayfa flaşta
 extern const uint8_t assets_start[] asm("_binary_veri_bin_start"), assets_end[] asm("_binary_veri_bin_end");
-extern const uint8_t page_start[] asm("_binary_oyun_hd_html_gz_start"), page_end[] asm("_binary_oyun_hd_html_gz_end");
+extern const uint8_t page_start[] asm("_binary_sayfa_bin_start"), page_end[] asm("_binary_sayfa_bin_end");
 #endif
 
 static const char* const APP_ID = "cipilgames.nukleersavasi";
@@ -75,21 +75,34 @@ struct Touch {
     Device* device;
     bool calibrated;
     LvglPointerCalibration cal;
+    bool down;
+    int x, y;
+    TickType_t seen;
 };
 
 static int scale(int v, int from, int to, int size) {
-    v = (v - from) * (size - 1) / (to - from);
+    if (to > from) v = (v - from) * (size - 1) / (to - from);
     return v < 0 ? 0 : v >= size ? size - 1 : v;
 }
 
-static bool read_touch(Touch* t, int* x, int* y) {
+static bool read_point(Touch* t, int* x, int* y) {
     uint16_t rx = 0, ry = 0;
     uint8_t count = 0;
     if (touch_read_data(t->device, 0) != ERROR_NONE) return false;
     if (!touch_get_touched_points(t->device, &rx, &ry, nullptr, &count, 1) || count == 0) return false;
-    *x = t->calibrated ? scale(rx, t->cal.x_min, t->cal.x_max, SCR_W) : rx;
-    *y = t->calibrated ? scale(ry, t->cal.y_min, t->cal.y_max, SCR_H) : ry;
+    *x = t->calibrated ? scale(rx, t->cal.x_min, t->cal.x_max, SCR_W) : scale(rx, 0, SCR_W - 1, SCR_W);
+    *y = t->calibrated ? scale(ry, t->cal.y_min, t->cal.y_max, SCR_H) : scale(ry, 0, SCR_H - 1, SCR_H);
     return true;
+}
+
+/** Okuma bir an kaçarsa parmak kalkmış sayılmaz: çubuk ve düğmeler bırakılmasın */
+static bool read_touch(Touch* t, int* x, int* y) {
+    const TickType_t now = xTaskGetTickCount();
+    if (read_point(t, &t->x, &t->y)) { t->down = true; t->seen = now; }
+    else if (now - t->seen > pdMS_TO_TICKS(60)) t->down = false;
+    *x = t->x;
+    *y = t->y;
+    return t->down;
 }
 
 static void load(SaveData* save) {
