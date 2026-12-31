@@ -62,7 +62,7 @@ static void wifi_test(const char* d) {
     check(wtap(&u, PASS_OK) == WIFI_CONNECT && !strcmp(u.password, "Evim_2024!kedi"), "Wi-Fi: baglan");
     char c[8]; check(room_code("192.168.1.10", c) && !strcmp(c, "000266") && room_code("192.168.4.1:80", c) && !strcmp(c, "001025") && !room_code("", c), "oyun kodu");
     game_set_wifi("Superonline_WiFi_5G", ""); g->net = NET_HOST; g->state = ST_LOBBY; shot(g, d, "w_oda0"); game_set_address(g, "192.168.1.10"); shot(g, d, "w_oda");
-    game_set_wifi("NUKLEER-A7", "12345678"); game_set_address(g, "192.168.4.1"); shot(g, d, "w_oda_kendi");
+    game_set_wifi("NUKLEER-A7", "12345678"); game_set_wifi_note("EV AĞI OLMADI (1000). TABLETİ BU AĞA BAĞLA, KODU YAZ"); game_set_address(g, "192.168.4.1"); shot(g, d, "w_oda_kendi");
     tap(g, 270, 18); check(game_take_wifi(g) && !game_take_wifi(g), "WI-FI dugmesi"); game_destroy(g);
 }
 #endif

@@ -1369,10 +1369,11 @@ static void draw_lobby(const Band* b) {
 #endif
     rect(b, 20, 60, 280, 36, C_PANEL); frame(b, 20, 60, 280, 36, C_YELLOW);
     put_str(put_str(t, "KOD: "), code); text_c(b, 160, ready ? 67 : 71, ready ? t : waiting, ready ? 3 : 2, ready ? C_GREEN : C_WHITE);
-    if (ready) { put_str(put_str(t, "TARAYICIDAN: "), g->address); text_c(b, 160, 101, t, 1, C_WHITE); }
 #if defined(HD) && !defined(HD_KUCUK)
-    else text_c(b, 160, 101, wifi_note, 1, C_YELLOW);
+    if (!ready || *wifi_password) text_c(b, 160, 101, wifi_note, 1, C_YELLOW);
+    else
 #endif
+    if (ready) { put_str(put_str(t, "TARAYICIDAN: "), g->address); text_c(b, 160, 101, t, 1, C_WHITE); }
     put_str(put_int(put_str(t, "OYUNCU: "), n), "/4  (GERİSİ BOT)"); text_c(b, 160, 122, t, 2, C_WHITE);
     rect(b, 40, 150, 240, 34, C_PANEL); frame(b, 40, 150, 240, 34, g->versus ? C_RED : C_BLUE);
     text_c(b, 160, 160, g->versus ? "KARŞI KARŞIYA" : "AYNI TAKIM", 2, C_WHITE);

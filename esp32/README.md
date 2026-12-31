@@ -5,7 +5,7 @@ ESP32 sürümü üç şekilde kurulur. İlk ikisi [siteden](https://serefturance
 | Sürüm | Ne olur | Klasör |
 |---|---|---|
 | Tactility + oyun (`NukleerSavasi_Tactility.bin`) | Tactility'nin içinde yerleşik uygulama. Resimler yarı boydadır. | `tactility/` |
-| Yalnız oyun (`NukleerSavasi_ESP32.bin`) | Kutu doğrudan oyunla açılır. İlk açılışta Wi-Fi ağlarını tarar, seçtiğin ev ağına bağlanır; ağ seçilmezse kendi ağını kurar. | `firmware/` |
+| Yalnız oyun (`NukleerSavasi_ESP32.bin`) | Kutu doğrudan oyunla açılır. İlk açılışta Wi-Fi ağlarını tarar, seçtiğin ev ağına bağlanır; ağ seçilmezse ya da ev ağı 45 saniyede olmazsa kendi ağını kurar. | `firmware/` |
 | Uygulama paketi (`.app`) | Karttaki yazılıma dokunmaz, SD karta kurulur. Eski, sade görüntü. | bu klasör |
 
 İlk iki sürümde görüntüler orijinal oyunun modellerinden çekilir (`tests/esp32_resim.gd`), `araclar/veri_uret.py` tek dosyaya paketler, `main/Source/hd.h` çizer. BİRLİKTE'de gerçek arkadaşın üstünde sarı ok ve uzaklık görünür.
