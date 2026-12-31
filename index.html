@@ -58,11 +58,11 @@ a{color:var(--gold)}
 <p>Blok askerler, üç boy nükleer bomba, tek bir sığınak. Botlara karşı tek başına ya da arkadaşlarınla aynı odada oyna.</p>
 <div class="btns">
 <a class="btn play" href="oyna/">OYNA<small>Tarayıcıda, kurulum yok</small></a>
-<a class="btn apk" href="indir/NukleerSavasi.apk" download>ANDROID<small>APK, 45 MB</small></a>
+<a class="btn apk" href="indir/NukleerSavasi.apk" download>ANDROID<small>APK, 41 MB</small></a>
 <a class="btn" href="indir/NukleerSavasi_Windows.zip" download>WINDOWS<small>ZIP, 48 MB</small></a>
-<a class="btn" href="indir/NukleerSavasi_macOS.zip" download>MACOS<small>Apple ve Intel, 79 MB</small></a>
-<a class="btn" href="indir/NukleerSavasi_Linux_x86_64.zip" download>LINUX PC<small>amd64, 41 MB</small></a>
-<a class="btn" href="indir/NukleerSavasi_Linux_arm64.zip" download>LINUX ARM<small>arm64, 40 MB</small></a>
+<a class="btn" href="indir/NukleerSavasi.dmg" download>MACOS<small>DMG, Apple ve Intel, 79 MB</small></a>
+<a class="btn" href="indir/NukleerSavasi_amd64.deb" download>LINUX PC<small>DEB, amd64, 33 MB</small></a>
+<a class="btn" href="indir/NukleerSavasi_arm64.deb" download>LINUX ARM<small>DEB, arm64, 31 MB</small></a>
 <a class="btn" href="esp32/">ESP32<small>Tarayıcıdan yükle</small></a>
 </div></div></header>
 
@@ -83,6 +83,7 @@ a{color:var(--gold)}
 <li>Herkes kodu yazıp odaya girsin, kurucu BAŞLAT'a bassın.</li>
 </ol>
 <p>En fazla 8 kişi girer, boş yerleri botlar doldurur. Site, Android, Windows, macOS ve Linux sürümleri birlikte oynar. Arkadaşının adı ve uzaklığı ekranda sarı okla görünür. Kurucu maç boyunca oyunu açık tutmalı.</p>
+<p><b>ESP32 kutusuyla:</b> Kutuda BİRLİKTE'ye bas, telefonunu kutunun Wi-Fi ağına bağla. Android, Windows, macOS veya Linux oyununda ÇOK OYUNCULU, ESP32 KUTUSUNA BAĞLAN yolunu izle. Kutu kendi ekranında, telefonun kendi çözünürlüğünde aynı maçı oynar.</p>
 <form action="oyna/"><input name="oda" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="KOD" aria-label="6 haneli oda kodu" autocomplete="off"><button class="btn play">ODAYA GİR</button></form>
 </div>
 <img src="resim/lobi.jpg" alt="Oda ekranı: kod, takımlar ve harita seçimi" loading="lazy">
@@ -106,9 +107,9 @@ a{color:var(--gold)}
 <p>64 bit işlemcili Android telefon gerekir. iPhone'da tarayıcıdan oyna.</p>
 <h2>macOS ve Linux</h2>
 <ol>
-<li>Zip dosyasının tamamını çıkar.</li>
-<li>macOS: uygulamayı bir kez aç, uyarıyı kapat. Sistem Ayarları, Gizlilik ve Güvenlik bölümünde "Yine de Aç"a bas.</li>
-<li>Linux: klasördeki NukleerSavasi dosyasına çift tıkla. Açılmazsa özelliklerinden çalıştırma izni ver.</li>
+<li>macOS: indirdiğin .dmg dosyasına çift tıkla, oyunu Applications klasörüne sürükle.</li>
+<li>Uygulamayı bir kez aç, uyarıyı kapat. Sistem Ayarları, Gizlilik ve Güvenlik bölümünde "Yine de Aç"a bas.</li>
+<li>Linux (Ubuntu, Debian, Mint): .deb dosyasına çift tıkla, "Kur"a bas. Oyun menüde çıkar.</li>
 </ol></div>
 </div></section>
 
