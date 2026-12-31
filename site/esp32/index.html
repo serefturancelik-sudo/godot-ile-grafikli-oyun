@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ESP32'ye Yükle - Nükleer Savaşı</title>
+<link rel="icon" href="../resim/icon.png">
+<style>
+@font-face{font-family:Fira;src:url(../resim/FiraSansCondensed-Black.ttf);font-weight:900;font-display:swap}
+@font-face{font-family:Fira;src:url(../resim/FiraSansCondensed-Bold.ttf);font-weight:600;font-display:swap}
+:root{--bg:#1d130d;--panel:#2b1d14;--line:#4d3524;--ink:#ffeed2;--soft:#d9bd98;--gold:#ffc04a;--green:#2f9e3a;--blue:#1f7fd6;--slate:#5d6a78;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:600 18px/1.55 Fira,"Roboto Condensed",system-ui,sans-serif}
+.wrap{width:min(1080px,100% - 40px);margin-inline:auto}
+header{background:linear-gradient(#1d130d55,#1d130d00 40%,#1d130d),url(../resim/menu.jpg) 60% 30%/cover;padding:36px 0 56px;text-align:center}
+header img{width:min(440px,80vw);height:auto;filter:drop-shadow(0 8px 24px #000a)}
+header p{margin:8px auto 26px;max-width:34em;font-size:21px;text-shadow:0 2px 8px #000}
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+h2{font-weight:900;font-size:34px;line-height:1.15;color:var(--gold);margin:0 0 18px;text-wrap:balance}
+h3{font-weight:900;font-size:23px;margin:0 0 2px;color:var(--gold)}
+section{padding:44px 0}
+p{margin:0 0 12px}
+.btns{display:flex;flex-wrap:wrap;gap:14px;justify-content:center}
+.btn{display:grid;min-width:210px;padding:13px 26px;border-radius:12px;border:3px solid #ffffff40;color:#fff;text-decoration:none;text-align:center;font-weight:900;font-size:24px;line-height:1.2;background:var(--slate);box-shadow:0 5px 0 #0006}
+.btn small{font-weight:600;font-size:15px;opacity:.92}
+.btn:hover{filter:brightness(1.12)}
+.btn:active{transform:translateY(3px);box-shadow:0 2px 0 #0006}
+.btn:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.play{background:var(--green)}.apk{background:var(--blue)}
+.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:18px}
+.maps figure{margin:0;background:var(--panel);border:2px solid var(--line);border-radius:12px;overflow:hidden}
+.maps img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+.maps figcaption{padding:12px 16px 16px;color:var(--soft)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:36px;align-items:center}
+.two img{width:100%;border-radius:12px;border:2px solid var(--line)}
+ol{margin:0;padding-left:1.3em}li{margin-bottom:8px}
+form{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+input{flex:1 1 170px;min-width:0;padding:10px 14px;border-radius:12px;border:3px solid var(--line);background:#120b07;color:var(--gold);font:900 26px Fira,sans-serif;letter-spacing:.14em;text-align:center}
+form .btn{min-width:0;font-family:inherit;cursor:pointer}
+.band{background:var(--panel);border-block:2px solid var(--line)}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--gold);font-weight:900;white-space:nowrap}
+.scroll{overflow-x:auto}
+footer{padding:30px 0 46px;color:var(--soft);text-align:center;font-size:16px}
+a{color:var(--gold)}
+.dar{width:min(680px,100% - 40px);margin-inline:auto}
+header{padding:26px 0 30px}header img{width:min(280px,60vw)}
+.kutu{background:var(--panel);border:2px solid var(--line);border-radius:12px;padding:22px 24px;margin:0 0 20px}
+.uyari{border-color:var(--gold)}
+button.btn{width:100%;font-family:inherit;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+progress{width:100%;height:26px;accent-color:var(--gold);margin-top:16px}
+#durum{font-size:20px;margin:14px 0 0;min-height:1.6em}
+#durum.kotu{color:#ff9c8a}#durum.iyi{color:#8fe39a}
+label.sec{display:flex;gap:12px;align-items:flex-start;padding:9px 0;cursor:pointer}
+label.sec input{flex:none;width:22px;height:22px;margin-top:3px;accent-color:var(--gold)}
+input[type=file]{font:600 16px Fira,sans-serif;letter-spacing:0;color:var(--ink);text-align:left;width:100%;margin-top:6px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;color:var(--soft);max-height:260px;overflow:auto;margin:10px 0 0}
+summary{cursor:pointer;color:var(--gold)}
+.ekran{display:block;width:min(480px,100%);margin:0 auto 14px;border-radius:10px;border:2px solid var(--line);height:auto}
+</style>
+</head><body>
+<header><a href="../"><img src="../resim/logo.png" alt="Nükleer Savaşı" width="1451" height="832"></a><p>Oyunu tabletinden ESP32 kutuna yükle. Sürücü veya uygulama kurman gerekmez.</p></header>
+<main class="dar">
+<div class="kutu">
+<img class="ekran" src="ekran.png" alt="ESP32 ekranında oyun" width="640" height="480">
+<ol>
+<li>Kutuyu USB kablosuyla (tablette OTG ucuyla) bağla.</li>
+<li>Bu sayfayı <b>Chrome</b> ile aç.</li>
+<li><b>Yükle</b>'ye bas, listeden USB cihazını seç, izin ver.</li>
+<li>Bitene kadar kabloyu çekme.</li>
+</ol>
+</div>
+<div class="kutu uyari"><h3>Kutudaki sistemin yerine geçer</h3>
+<p>İlk iki seçenek de kutuda şu an yüklü olan yazılımı ve ona sonradan eklenmiş uygulamaları siler. SD karta dokunmaz. Eski sistemine dönmek için aşağıdan "Kendi .bin dosyam"ı seçip eski yazılımının dosyasını yükle. O dosya sende yoksa yüklemeden önce bul.</p></div>
+<div class="kutu">
+<label class="sec"><input type="radio" name="ne" value="tactility" checked><span><b>Tactility + Nükleer Savaşı</b><br>Kutunun menüsü kalır, oyun uygulamaların arasında açılır. SD kart takılı olmalı</span></label>
+<label class="sec"><input type="radio" name="ne" value="oyun"><span><b>Yalnız Nükleer Savaşı</b><br>Kutu doğrudan oyunla açılır, görüntüsü en net olan bu</span></label>
+<label class="sec"><input type="radio" name="ne" value="dosya"><span>Kendi .bin dosyam (eski sisteme dönmek için)<input type="file" id="dosya" accept=".bin,application/octet-stream" hidden></span></label>
+<label class="sec"><input type="checkbox" id="onay"><span>Kutudaki yazılımın silineceğini anladım</span></label>
+<label class="sec"><input type="checkbox" id="yavas"><span>Yavaş yükle, birkaç dakika sürer (hata alırsan bunu işaretle)</span></label>
+<button class="btn play" id="yukle" disabled>YÜKLE</button>
+<progress id="cubuk" max="100" value="0" hidden></progress>
+<p id="durum" role="status"></p>
+<details><summary>Ayrıntılar</summary><pre id="kayit"></pre></details>
+</div>
+<div class="kutu"><h3>Takılırsa</h3>
+<ol>
+<li>"Kart cevap vermiyor" derse: karttaki <b>BOOT</b> düğmesini basılı tut, <b>Yükle</b>'ye bas, yüzde ilerleyince bırak.</li>
+<li>Listede cihaz çıkmıyorsa kablo yalnız şarj kablosu olabilir, başka kablo dene.</li>
+<li>USB cihazını başka bir uygulama açtıysa onu kapat, kabloyu çıkarıp tak.</li>
+</ol>
+<p>Başka bir yükleyici kullanacaksan: <a href="NukleerSavasi_Tactility.bin" download>Tactility + oyun .bin</a> veya <a href="NukleerSavasi_ESP32.bin" download>yalnız oyun .bin</a>, adres 0x0.</p></div>
+<div class="kutu"><h3>İlk açılış</h3>
+<p><b>Tactility + oyun:</b> dokunma ayarını yap, Wi-Fi'ye bağlan, uygulamalardan <b>Nukleer Savasi</b>'yi aç. BİRLİKTE için tablet ve bilgisayar kutuyla aynı Wi-Fi'de olsun, Chrome'a kutunun ekranındaki adresi yaz.</p>
+<p><b>Yalnız oyun:</b> çıkan üç hedefe sırayla dokun. BİRLİKTE'de kutu kendi Wi-Fi ağını açar; adı, şifresi ve adresi ekranda yazar.</p></div>
+</main>
+<footer><div class="wrap"><a href="../">Ana sayfa</a> · Yükleyici: <a href="https://github.com/espressif/esptool-js">esptool-js</a> (<a href="esptool-js-LICENSE.txt">Apache 2.0</a>) · <a href="https://github.com/TactilityProject/Tactility">Tactility</a> (GPL 3.0), <a href="https://github.com/serefturancelik-sudo/godot-ile-grafikli-oyun/tree/main/esp32/tactility">eklenen kod</a></div></footer>
+<script type="module">
+import {ESPLoader,Transport,WebUSBSerialPort} from './esptool-js.js';
+const $=i=>document.getElementById(i),kayit=$('kayit');
+const satir=t=>{kayit.textContent+=t+'\n';kayit.scrollTop=1e9};
+const durum=(t,s='')=>{$('durum').textContent=t;$('durum').className=s;satir('> '+t)};
+
+// CP2102 çipi için sürücü: CH340'ınki esptool-js içinde hazır, okuma ve yazma kısmı aynı
+class Cp210x extends WebUSBSerialPort{
+  async komut(request,value,data){const r=await this.usbDevice.controlTransferOut({requestType:'vendor',recipient:'interface',request,value,index:this.interfaceNumber},data);if(r.status!='ok')throw new Error('CP210x '+r.status)}
+  async open({baudRate=115200}={}){
+    const d=this.usbDevice;if(d.opened)await this.close();
+    await d.open();if(!d.configuration)await d.selectConfiguration(1);
+    this.claimBulkInterface();if(this.interfaceNumber===null)throw new Error('USB arayüzü bulunamadı');
+    await d.claimInterface(this.interfaceNumber);
+    await this.komut(0x00,1);          // aç
+    await this.komut(0x03,0x0800);     // 8 bit, eşliksiz, 1 dur biti
+    await this.setBaudRate(baudRate);
+    await this.setSignals({dataTerminalReady:false,requestToSend:false});
+    this.createStreams();
+  }
+  async setBaudRate(b){const v=new DataView(new ArrayBuffer(4));v.setUint32(0,b,true);await this.komut(0x1E,0,v.buffer);await new Promise(r=>setTimeout(r,50))}
+  async setSignals({dataTerminalReady:d,requestToSend:r}){if(d!==undefined)this.currentDtr=d;if(r!==undefined)this.currentRts=r;await this.komut(0x07,0x300|(this.currentDtr?1:0)|(this.currentRts?2:0))}
+}
+const android=/Android/i.test(navigator.userAgent);
+const usbIle=!!navigator.usb&&(android||!navigator.serial); // Android'de doğrudan USB; bilgisayarda seri port
+async function portSec(){
+  if(!usbIle)return navigator.serial.requestPort();
+  const d=await navigator.usb.requestDevice({filters:[{vendorId:0x1a86},{vendorId:0x10c4}]});
+  satir(`USB ${d.vendorId.toString(16)}:${d.productId.toString(16)} ${d.productName||''}`);
+  return d.vendorId==0x10c4?new Cp210x(d):new WebUSBSerialPort(d);
+}
+async function veriAl(){
+  if(secim()=='dosya'){
+    const f=$('dosya').files[0];if(!f)throw new Error('Önce .bin dosyanı seç.');
+    const v=new Uint8Array(await f.arrayBuffer());
+    if(v.length>4194304)throw new Error('Dosya 4 MB\'tan büyük, bu karta sığmaz.');
+    if(v[0x1000]!=0xE9||v[0x8000]!=0xAA||v[0x8001]!=0x50)throw new Error('Bu dosya ESP32\'nin tam yazılımı değil, yüklersen kutu açılmaz. Başka dosya seç.');
+    return v;
+  }
+  durum('Oyun indiriliyor...');
+  const c=await fetch(secim()=='oyun'?'NukleerSavasi_ESP32.bin':'NukleerSavasi_Tactility.bin');if(!c.ok)throw new Error('Oyun dosyası indirilemedi. İnterneti kontrol et.');
+  return new Uint8Array(await c.arrayBuffer());
+}
+const secim=()=>document.querySelector('[name=ne]:checked').value;
+let calisiyor=false;
+const hazir=()=>{$('dosya').hidden=secim()!='dosya';$('yukle').disabled=calisiyor||!$('onay').checked};
+document.querySelectorAll('input').forEach(i=>i.addEventListener('change',hazir));hazir();
+if(!navigator.usb&&!navigator.serial){$('onay').disabled=true;durum('Bu tarayıcı USB\'ye erişemiyor. Sayfayı Android\'de veya bilgisayarda Chrome ile aç.','kotu')}
+addEventListener('beforeunload',e=>{if(calisiyor)e.preventDefault()});
+$('yukle').onclick=async()=>{
+  let tasima,adim='sec';calisiyor=true;hazir();kayit.textContent='';$('cubuk').value=0;
+  try{
+    const port=await portSec();
+    const veri=await veriAl();
+    adim='baglan';durum('Karta bağlanılıyor...');$('cubuk').hidden=false;
+    tasima=new Transport(port,false);
+    const yukleyici=new ESPLoader({transport:tasima,baudrate:$('yavas').checked?115200:460800,terminal:{clean(){},writeLine:satir,write:satir}});
+    if($('yavas').checked)yukleyici.runStub=async()=>yukleyici.chip; // en uyumlu yol: yalnız çipin kendi yükleyicisi
+    await yukleyici.main();
+    const cip=yukleyici.chip.CHIP_NAME;
+    if(cip!='ESP32')throw new Error(`Bu kart ${cip}. Bu dosyalar yalnız ESP32 için.`);
+    if($('yavas').checked){ // çipin kendi yükleyicisi flaşı 2 MB sanır, 4 MB olduğunu söyle
+      yukleyici.FLASH_WRITE_SIZE=0x400;
+      await yukleyici.checkCommand('flaşı bağla',0x0D,new Uint8Array(8));
+      const v=new Uint32Array([0,4194304,65536,4096,256,0xffff]);
+      await yukleyici.checkCommand('flaş ayarı',0x0B,new Uint8Array(v.buffer));
+    }
+    adim='yaz';durum('Yükleniyor, kabloyu çekme...');
+    try{navigator.wakeLock&&await navigator.wakeLock.request('screen')}catch(e){}
+    await yukleyici.writeFlash({fileArray:[{data:veri,address:0}],flashMode:'keep',flashFreq:'keep',flashSize:'keep',eraseAll:false,compress:true,
+      reportProgress:(i,n,t)=>{const y=n/t*100;$('cubuk').value=y;$('durum').textContent=`Yükleniyor: %${y|0}. Kabloyu çekme.`}});
+    adim='bitti';await yukleyici.after('hard_reset');
+    $('cubuk').value=100;durum(secim()=='dosya'?'Yüklendi! Kutu yeniden başlıyor.':'Yüklendi! Kutu şimdi açılıyor. Açılmazsa karttaki EN düğmesine bas.','iyi');
+  }catch(e){
+    satir(String(e&&e.stack||e));const m=e&&e.message||String(e);
+    if(adim=='sec')durum(e.name=='NotFoundError'?'Cihaz seçilmedi. Listede yoksa kabloyu kontrol et.':m,'kotu');
+    else if(/yalnız ESP32/.test(m))durum(m,'kotu');
+    else if(/claim|access|open/i.test(m))durum('USB cihazı açılamadı. Kabloyu çıkarıp tak, izin ver, yeniden dene.','kotu');
+    else if(adim=='baglan')durum('Kart cevap vermiyor. BOOT düğmesini basılı tutup yeniden dene.','kotu');
+    else if(adim=='yaz')durum('Yükleme yarıda kaldı. Kutu şimdi açılmayabilir, bozulmadı: "Yavaş yükle"yi işaretleyip yeniden yükle.','kotu');
+    else durum('Yüklendi. Karttaki EN düğmesine bas.','iyi');
+  }finally{
+    try{await tasima?.disconnect()}catch(e){}
+    calisiyor=false;hazir();
+  }
+};
+</script></body></html>

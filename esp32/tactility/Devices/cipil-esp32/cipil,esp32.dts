@@ -1,0 +1,95 @@
+/dts-v1/;
+
+// "dts/esp32.dtsi" yerine: o dosya Bluetooth ister, bu yapımda Bluetooth yok (yer ve bellek için)
+#include <tactility/bindings/esp32_gpio.h>
+#include <tactility/bindings/esp32_sleep.h>
+#include <tactility/bindings/esp32_wifi_pinned.h>
+#include <tactility/bindings/root.h>
+#include <tactility/bindings/esp32_sdspi.h>
+#include <tactility/bindings/esp32_spi.h>
+#include <bindings/ili9341.h>
+#include <bindings/xpt2046_softspi.h>
+
+// ESP32 (4 MB flash, PSRAM yok) + 2.8" ILI9341 + XPT2046 + SD kart
+/ {
+	compatible = "root";
+	model = "Cipil ESP32";
+
+	wifi0 {
+		compatible = "espressif,esp32-wifi-pinned";
+	};
+
+	gpio0 {
+		compatible = "espressif,esp32-gpio";
+		gpio-count = <40>;
+	};
+
+	sleep0 {
+		compatible = "espressif,esp32-sleep";
+	};
+
+	display_spi: spi0 {
+		compatible = "espressif,esp32-spi";
+		host = <SPI3_HOST>;
+		cs-gpios = <&gpio0 15 GPIO_FLAG_NONE>;
+		pin-mosi = <&gpio0 23 GPIO_FLAG_NONE>;
+		pin-miso = <&gpio0 19 GPIO_FLAG_NONE>;
+		pin-sclk = <&gpio0 18 GPIO_FLAG_NONE>;
+
+		display@0 {
+			compatible = "ilitek,ili9341";
+			horizontal-resolution = <320>;
+			vertical-resolution = <240>;
+			swap-xy;
+			mirror-x;
+			mirror-y;
+			bgr-order;
+			pixel-clock-hz = <40000000>;
+			init-sequence = [
+				0xCF 3 0  0x00 0xAA 0xE0
+				0xED 4 0  0x67 0x03 0x12 0x81
+				0xE8 3 0  0x8A 0x01 0x78
+				0xCB 5 0  0x39 0x2C 0x00 0x34 0x02
+				0xF7 1 0  0x20
+				0xEA 2 0  0x00 0x00
+				0xC0 1 0  0x23
+				0xC1 1 0  0x11
+				0xC5 2 0  0x43 0x4C
+				0xC7 1 0  0xA0
+				0xB1 2 0  0x00 0x1B
+				0xF2 1 0  0x00
+				0xE0 15 0  0x1F 0x36 0x36 0x3A 0x0C 0x05 0x4F 0x87 0x3C 0x08 0x11 0x35 0x19 0x13 0x00
+				0xE1 15 0  0x00 0x09 0x09 0x05 0x13 0x0A 0x30 0x78 0x43 0x07 0x0E 0x0A 0x26 0x2C 0x1F
+				0xB7 1 0  0x07
+				0xB6 3 0  0x08 0x82 0x27
+			];
+			pin-dc = <&gpio0 13 GPIO_FLAG_NONE>;
+			pin-reset = <&gpio0 4 GPIO_FLAG_NONE>;
+		};
+	};
+
+	touch0 {
+		compatible = "xptek,xpt2046-softspi";
+		pin-mosi = <&gpio0 26 GPIO_FLAG_NONE>;
+		pin-miso = <&gpio0 27 GPIO_FLAG_NONE>;
+		pin-sck = <&gpio0 25 GPIO_FLAG_NONE>;
+		pin-cs = <&gpio0 21 GPIO_FLAG_NONE>;
+		x-max = <320>;
+		y-max = <240>;
+		swap-xy;
+	};
+
+	sdcard_spi: spi1 {
+		compatible = "espressif,esp32-spi";
+		host = <SPI2_HOST>;
+		cs-gpios = <&gpio0 33 GPIO_FLAG_NONE>;
+		pin-mosi = <&gpio0 32 GPIO_FLAG_NONE>;
+		pin-miso = <&gpio0 14 GPIO_FLAG_NONE>;
+		pin-sclk = <&gpio0 17 GPIO_FLAG_NONE>;
+
+		sdcard@0 {
+			compatible = "espressif,esp32-sdspi";
+			frequency-khz = <20000>;
+		};
+	};
+};

@@ -1,4 +1,7 @@
 // Aynı oyun çekirdeği (game.c) tarayıcı için WebAssembly'ye derlenir. sinf, cosf, atan2f JavaScript'ten gelir.
+#ifdef HD
+#define hd_alloc(size) ((void*)0) // resimler zaten bellekte
+#endif
 #include "../main/Source/game.c"
 
 #define EXPORT(name) __attribute__((export_name(name)))
@@ -8,11 +11,19 @@ static uint8_t buffer[SNAPSHOT_MAX];
 static SaveData save;
 static Game* game;
 
+#ifdef HD_KUCUK
+static _Alignas(8) uint8_t draw_heap[sizeof(HdState)], ray_heap[SCR_W * sizeof(Ray)];
+void* calloc(size_t n, size_t size) { return n == SCR_W ? ray_heap : size == sizeof(HdState) ? draw_heap : heap; }
+#else
 void* calloc(size_t n, size_t size) { (void)n; (void)size; return heap; } // yalnız bir Game istenir
+#endif
 void free(void* p) { (void)p; }
 void* memset(void* d, int v, size_t n) { for (volatile uint8_t* p = d; n--;) *p++ = (uint8_t)v; return d; }
 void* memcpy(void* d, const void* s, size_t n) { volatile uint8_t* a = d; const uint8_t* b = s; while (n--) *a++ = *b++; return d; }
 
+#ifdef HD
+EXPORT("assets") void set_assets(const uint8_t* data) { game_set_assets(data); }
+#endif
 EXPORT("start") void start(int seed) { game = game_create(&save, (uint32_t)seed, false); game_start_client(game); }
 EXPORT("screen") uint16_t* screen_address(void) { return screen; }
 EXPORT("buffer") uint8_t* buffer_address(void) { return buffer; }

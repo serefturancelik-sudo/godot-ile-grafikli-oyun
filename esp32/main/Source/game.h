@@ -20,6 +20,17 @@ typedef struct {
 
 typedef struct Game Game;
 
+#ifdef HD
+/** veri.bin'in adresi; game_create'ten önce verilir */
+void game_set_assets(const uint8_t* data);
+/** Kutunun kendi Wi-Fi ağı; odada gösterilir */
+void game_set_wifi(const char* name, const char* password);
+extern const int CALIBRATION[3][2];
+void game_render_calibration(Game* game, uint16_t* out, int y0, int y1, int step);
+/** Menüdeki DOKUNMA düğmesine basıldıysa bir kez true döner */
+bool game_take_calibrate(Game* game);
+#endif
+
 /** swapped: ekran, 16 bitlik rengin baytlarını ters sırada bekliyorsa true */
 Game* game_create(const SaveData* save, uint32_t seed, bool swapped);
 void game_destroy(Game* game);

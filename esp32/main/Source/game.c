@@ -11,7 +11,10 @@
 #include <string.h>
 
 // Kod RAM'e yüklendiği için küçük derlenir (-Os); yalnız çizimin ağır yerleri hız için derlenir
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(HD) && defined(ESP_PLATFORM)
+#include <esp_attr.h>
+#define HOT IRAM_ATTR __attribute__((optimize("O3", "fast-math"))) // çizim kodu RAM'den çalışır
+#elif defined(__GNUC__) && !defined(__clang__)
 #define HOT __attribute__((optimize("O2", "fast-math")))
 #else
 #define HOT
@@ -21,7 +24,12 @@
 #define MAXF(a, b) ((a) > (b) ? (a) : (b))
 #define MINF(a, b) ((a) < (b) ? (a) : (b))
 
-enum { SOLDIERS = 8, TEAM = 4, MAX_FX = 12, SHADES = 16, TEX = 16, MAX_VIS = 24 };
+enum { SOLDIERS = 8, TEAM = 4, MAX_FX = 12, SHADES = 16, TEX = 16, 
+#ifdef HD
+    MAX_VIS = 56 };
+#else
+    MAX_VIS = 24 };
+#endif
 enum { MATCH_TIME = 180, NUKE_TIME = 25, DOOR_TIME = 3 };
 enum { PRICE_SMALL = 100, PRICE_AIR = 500, PRICE_NUKE = 2500 };
 
@@ -76,11 +84,13 @@ static const char* const LEVEL_NAME[3] = { "KOLAY", "NORMAL", "ZOR" };
 
 struct Game {
     uint16_t pal[C_COUNT * 2][SHADES]; // ikinci yarı: duvarların gölgeli yüzü
+#ifndef HD
     uint8_t tex[6][TEX * TEX];
+    Column col[SCR_W];
+#endif
     char map[MAP_N][MAP_N];
     uint8_t field[3][MAP_N * MAP_N]; // 0: maviye, 1: kırmızıya, 2: sığınağa uzaklık
     uint16_t queue[MAP_N * MAP_N];
-    Column col[SCR_W];
     Soldier s[SOLDIERS];
     Fx fx[MAX_FX];
     Vis vis[MAX_VIS];
@@ -90,7 +100,8 @@ struct Game {
     SaveData save;
     int state, map_id, level, score[2], fps;
     // çok oyunculu
-    int net, me; bool joined[MAX_REMOTE], versus, linked;
+    int net, me; bool joined[MAX_REMOTE], versus, linked; uint8_t humans; // humans: tarayıcıda, gerçek oyuncuların askerleri (bit)
+   
     Player p[SOLDIERS];
     float net_x[SOLDIERS], net_y[SOLDIERS], net_a[SOLDIERS];
     float key_f, key_s, look_t; uint8_t buttons; char address[28];
@@ -120,7 +131,7 @@ static int soldier_of(const Game* g, int player) {
     return g->versus ? VERSUS[player] : SAME[player];
 }
 static bool is_human(const Game* g, int i) {
-    if (i == g->me) return true;
+    if (i == g->me || g->humans >> i & 1) return true;
     if (g->net == NET_HOST) for (int k = 0; k < MAX_REMOTE; k++) if (g->joined[k] && soldier_of(g, k) == i) return true;
     return false;
 }
@@ -163,6 +174,7 @@ static void build_palette(Game* g) {
 }
 
 enum { T_WALL, T_WINDOW, T_CRATE, T_STEEL, T_BUNKER, T_DOOR };
+#ifndef HD
 static void build_textures(Game* g) {
     for (int y = 0; y < TEX; y++) for (int x = 0; x < TEX; x++) {
         int row = y / 4, bx = (x + (row & 1) * 4) & 7;
@@ -177,9 +189,12 @@ static void build_textures(Game* g) {
         g->tex[T_DOOR][y * TEX + x] = y >= 13 ? (((x + y) / 3) & 1 ? C_BLACK : C_YELLOW) : (y % 3 == 2) ? C_GREY : C_CONC2;
     }
 }
+#endif
+#ifndef HD
 static int tex_of(char c) {
     switch (c) { case 'W': return T_WINDOW; case 'C': return T_CRATE; case 'K': return T_STEEL; case 'B': return T_BUNKER; default: return T_WALL; }
 }
+#endif
 static char cell(const Game* g, int x, int y) { return (x < 0 || y < 0 || x >= MAP_N || y >= MAP_N) ? '#' : g->map[y][x]; }
 static bool solid(char c) { return c == '#' || c == 'W' || c == 'C' || c == 'K' || c == 'B'; }
 
@@ -647,17 +662,35 @@ static void menu_tap(Game* g, int x, int y) {
     }
 }
 
+#ifdef HD
+static bool hd_open(void);
+static void hd_close(void);
+#endif
 Game* game_create(const SaveData* save, uint32_t seed, bool swapped) {
     Game* g = (Game*)calloc(1, sizeof(Game));
     if (!g) return NULL;
+#ifdef HD
+    if (!hd_open()) { free(g); return NULL; }
+#endif
     g->rng = seed | 1; g->swapped = swapped; g->level = 1; g->toast = -1;
     if (save) g->save = *save;
-    build_textures(g); start_match(g);
+#ifndef HD
+    build_textures(g);
+#endif
+    start_match(g);
     g->was_down = true; // uygulamayı açan dokunuş menüye geçmesin
     return g;
 }
-void game_destroy(Game* g) { free(g); }
+void game_destroy(Game* g) {
+#ifdef HD
+    hd_close();
+#endif
+    free(g);
+}
 bool game_wants_exit(const Game* g) { return g->exit; }
+#if defined(HD) && !defined(HD_KUCUK)
+bool game_take_calibrate(Game* g) { bool v = g->exit; g->exit = false; return v; }
+#endif
 void game_set_fps(Game* g, int fps) { g->fps = fps; }
 bool game_take_save(Game* g, SaveData* save) {
     if (!g->save_dirty || g->state == ST_PLAY) return false; // SD karta oyun sırasında yazılmaz, takılma olmasın
@@ -711,7 +744,7 @@ int game_snapshot(Game* g, int player, uint8_t* out) {
     w16(&o, MINF(65535, p->money)); w8(&o, MINF(255, p->kills)); w8(&o, p->spawn_seq); w16(&o, p->events); p->events = 0;
     for (int i = 0; i < SOLDIERS; i++) {
         const Soldier* s = &g->s[i];
-        w16(&o, (int)(s->x * 2048)); w16(&o, (int)(s->y * 2048)); w16(&o, angle_out(s->angle)); w8(&o, MAXF(0, s->hp));
+        w16(&o, (int)(s->x * 2048)); w16(&o, (int)(s->y * 2048)); w16(&o, angle_out(s->angle)); w8(&o, (int)MAXF(0, s->hp) | is_human(g, i) << 7); // en üst bit: gerçek oyuncu
         w8(&o, s->alive | (s->moving << 1) | ((s->slide > 0) << 2) | ((s->muzzle > 0) << 3) | ((int)clampf(s->respawn * 4, 0, 15) << 4));
     }
     uint8_t* count = o.p; w8(&o, 0);
@@ -763,6 +796,7 @@ void game_apply(Game* g, const uint8_t* data, int size) {
     for (int i = 0; i < SOLDIERS; i++) {
         Soldier* s = &g->s[i];
         float x = r16(&n) / 2048.0f, y = r16(&n) / 2048.0f, a = angle_in(r16(&n)); int hp = r8(&n), f = r8(&n);
+        g->humans = (uint8_t)((g->humans & ~(1 << i)) | (hp >> 7) << i); hp &= 127;
         g->net_x[i] = x; g->net_y[i] = y; g->net_a[i] = a;
         s->hp = (int8_t)MINF(100, hp); s->alive = f & 1; s->respawn = (float)(f >> 4) / 4;
         if (f & 8) s->muzzle = 0.08f;
@@ -852,6 +886,23 @@ static void add_vis(Game* g, float x, float y, float size_w, float size_h, float
     g->vis[i] = v;
 }
 enum { VK_SOLDIER = 100 };
+#ifdef HD
+static int next_char(const char** s);
+typedef struct Band Band;
+static void circle(const Band* b, int cx, int cy, int r, int color, bool fill);
+static void frame(const Band* b, int x, int y, int w, int h, int color);
+static int sprite_color(const Game* g, const Vis* v, int u, int w);
+static void dim(const Band* b, int x, int y, int w, int h);
+struct Band { const Game* g; uint16_t* out; int y0, y1; };
+#if defined(HD_KUCUK) && defined(ESP_PLATFORM)
+#include <esp_heap_caps.h>
+/** Zemin RAM'de hızlı çizilir ama yer azsa Wi-Fi'ye bırakılır, zemin flaştan okunur */
+static void* hd_alloc(size_t n) { return heap_caps_get_free_size(MALLOC_CAP_8BIT) > 80000 ? malloc(n) : NULL; }
+#elif !defined(hd_alloc)
+#define hd_alloc malloc
+#endif
+#include "hd.h"
+#endif
 
 HOT void game_prepare(Game* g) {
     Soldier* p = &g->s[g->me];
@@ -861,6 +912,9 @@ HOT void game_prepare(Game* g) {
     g->cam_cos = cosf(g->cam_a); g->cam_sin = sinf(g->cam_a);
     float bob = p->moving && p->slide <= 0 && !menu ? sinf(p->walk) * 2.5f : 0;
     g->horizon = SCR_H / 2 - 6 + (int)(bob + (rnd(g) - 0.5f) * 22 * g->shake);
+#ifdef HD
+    hd_prepare(g, menu);
+#else
     float eye = menu ? 0.5f : g->eye;
     for (int x = 0; x < SCR_W; x++) {
         float cam = (x - SCR_W / 2) * (2.0f / SCR_W) * FOV;
@@ -894,28 +948,45 @@ HOT void game_prepare(Game* g) {
         c->tex = (uint8_t)(tex_of(ch) | (side ? 0x80 : 0));
         c->shade = (uint8_t)shade_of(d);
     }
+#endif
     g->vis_count = 0;
+#ifdef HD
+    const float body_w = 0.516f, body_h = 0.7375f, boom = 1.6f, saved_eye = g->eye;
+    g->eye = hd.eye;
+    hd_add_things(g, menu);
+#else
+    const float body_w = 0.52f, body_h = 0.72f, boom = 1;
+#endif
     for (int i = 0; i < SOLDIERS; i++) {
         Soldier* s = &g->s[i];
         if (!s->alive || (i == g->me && !menu)) continue;
-        add_vis(g, s->x, s->y, 0.52f, s->slide > 0 ? 0.36f : 0.72f, 0, VK_SOLDIER, i);
+#ifdef HD
+        add_vis(g, s->x, s->y, body_w, body_h, -0.03f, VK_SOLDIER, i);
+#else
+        add_vis(g, s->x, s->y, body_w, s->slide > 0 ? 0.36f : body_h, 0, VK_SOLDIER, i);
+#endif
     }
     for (int i = 0; i < MAX_FX; i++) {
         Fx* f = &g->fx[i]; float r = f->t / MAXF(f->life, 0.01f);
         switch (f->kind) {
-            case FX_BOOM: { float s = f->vx * (0.5f + 0.7f * r); add_vis(g, f->x, f->y, s, s, 0, FX_BOOM, i); break; }
+            case FX_BOOM: { float s = f->vx * (0.5f + 0.7f * r); add_vis(g, f->x, f->y, s * boom, s * boom, 0, FX_BOOM, i); break; }
             case FX_ROCKET: add_vis(g, f->x, f->y, 0.22f, 0.22f, f->z - 0.1f, FX_ROCKET, i); break;
             case FX_PLANE_BOMB: add_vis(g, f->x, f->y, 0.6f, 0.9f, f->z, FX_PLANE_BOMB, i); break;
             case FX_RADIATION: add_vis(g, f->x, f->y, 3.2f, 0.7f, 0, FX_RADIATION, i); break;
             case FX_SPARK: add_vis(g, f->x, f->y, 0.25f, 0.25f, f->z, FX_SPARK, i); break;
-            case FX_CORPSE: add_vis(g, f->x, f->y, 0.8f, 0.2f, 0, FX_CORPSE, i); break;
+            case FX_CORPSE: add_vis(g, f->x, f->y, 0.8f, 0.2f * (boom > 1 ? 1.7f : 1), 0, FX_CORPSE, i); break;
             default: break;
         }
     }
+#ifdef HD
+    g->eye = saved_eye;
+#endif
 }
 
 // ---- Şerit çizimi --------------------------------------------------------------------------
+#ifndef HD
 typedef struct { const Game* g; uint16_t* out; int y0, y1; } Band;
+#endif
 
 HOT static void rect(const Band* b, int x, int y, int w, int h, int color) {
     int y2 = MINF(y + h, b->y1), x2 = MINF(x + w, SCR_W);
@@ -947,6 +1018,11 @@ static int next_char(const char** s) { // UTF-8: yalnız 1 ve 2 baytlık harfler
     if (c >= 0xC0 && **s) c = ((c & 31) << 6) | ((uint8_t)*(*s)++ & 63);
     return c;
 }
+#ifdef HD
+static int text_w(const char* s, int size) { return hd_text_w(s, size); }
+static void text_at(const Band* b, int x, int y, const char* s, int size, int color) { hd_text(b, x, y, s, size, color); }
+static void text(const Band* b, int x, int y, const char* s, int size, int color) { hd_text(b, x, y, s, size, color); }
+#else
 static int text_w(const char* s, int size) { int n = 0; while (*s) { next_char(&s); n++; } return n ? (n * 6 - 1) * size : 0; }
 static void text_at(const Band* b, int x, int y, const char* s, int size, int color) {
     if (y >= b->y1 || y + 7 * size <= b->y0) return;
@@ -963,6 +1039,7 @@ static void text_at(const Band* b, int x, int y, const char* s, int size, int co
     }
 }
 static void text(const Band* b, int x, int y, const char* s, int size, int color) { text_at(b, x + size, y + size, s, size, C_BLACK); text_at(b, x, y, s, size, color); }
+#endif
 static void text_c(const Band* b, int cx, int y, const char* s, int size, int color) { text(b, cx - text_w(s, size) / 2, y, s, size, color); }
 
 /** Nesnenin (u,v) noktasındaki rengi; 0 saydam. u,v 0..255 */
@@ -1004,6 +1081,7 @@ HOT static int sprite_color(const Game* g, const Vis* v, int u, int w) {
     }
 }
 
+#ifndef HD
 HOT static void draw_world(const Band* b) {
     const Game* g = b->g;
     uint16_t* out = b->out;
@@ -1070,7 +1148,10 @@ HOT static void draw_world(const Band* b) {
     }
 }
 
+#endif
+
 /** Patlamadan sonra gökte büyüyen mantar bulutu */
+#ifndef HD
 static void draw_mushroom(const Band* b) {
     for (int i = 0; i < MAX_FX; i++) if (b->g->fx[i].kind == FX_MUSHROOM) {
         float r = MINF(1, b->g->fx[i].t / 2.5f); int cy = b->g->horizon - 10 - (int)(70 * r);
@@ -1080,10 +1161,40 @@ static void draw_mushroom(const Band* b) {
     }
 }
 
+#endif
+/** Gerçek arkadaşların üstünde sarı ok ve uzaklık: duvarın arkasında da görünür, ekran dışındaysa kenarda durur */
+static void draw_friends(const Band* b) {
+    const Game* g = b->g;
+    for (int i = 0; i < SOLDIERS; i++) {
+        const Soldier* s = &g->s[i];
+        if (i == g->me || !s->alive || team_of(i) != team_of(g->me) || !is_human(g, i)) continue;
+        const float dx = s->x - g->cam_x, dy = s->y - g->cam_y;
+        const float depth = dx * g->cam_cos + dy * g->cam_sin, side = -dx * g->cam_sin + dy * g->cam_cos;
+        int x, y = 74, dir = 0; // dir: -1 sol, 1 sağ, 0 aşağı
+        if (depth > 0.25f && fabsf(side) * WALL_H / depth < SCR_W / 2 - 14) {
+            x = SCR_W / 2 + (int)(side * WALL_H / depth);
+            y = (int)clampf(g->horizon - 0.32f * WALL_H / depth - 10, 44, 150);
+        } else { dir = side < 0 ? -1 : 1; x = dir < 0 ? 12 : SCR_W - 74; }
+        for (int k = -1; k < 7; k++) { // önce siyah kenar, sonra sarı üçgen
+            const int r = 7 - k, e = 6 - k;
+            if (dir) { rect(b, x + dir * k, y - r, 1, r * 2 + 1, C_BLACK); if (k >= 0 && e > 0) rect(b, x + dir * k, y - e + 1, 1, e * 2 - 1, C_YELLOW); }
+            else { rect(b, x - r, y + k, r * 2 + 1, 1, C_BLACK); if (k >= 0 && e > 0) rect(b, x - e + 1, y + k, e * 2 - 1, 1, C_YELLOW); }
+        }
+        char t[12]; char* q = put_int(t, (int)(dist2d(s->x - g->s[g->me].x, s->y - g->s[g->me].y))); put_str(q, "M");
+        if (dir) text(b, dir < 0 ? x + 6 : x - 8 - text_w(t, 1), y - 4, t, 1, C_YELLOW); else text_c(b, x, y - 13, t, 1, C_YELLOW);
+    }
+}
+
 static void draw_hud(const Band* b) {
     const Game* g = b->g; const Soldier* p = &g->s[g->me];
+    if (p->alive) draw_friends(b);
     const int money = g->p[g->me].money;
     char t[40], *q;
+#ifdef HD
+    hd_minimap(b);
+    const int top_x = 58;
+#else
+    const int top_x = 6;
     // Silah
     if (p->alive && p->slide <= 0) {
         int gx = 176, gy = 192 + (int)(p->moving ? sinf(p->walk * 0.5f) * 4 : 0) + (p->muzzle > 0 ? 5 : 0);
@@ -1091,6 +1202,7 @@ static void draw_hud(const Band* b) {
         rect(b, gx - 9, gy, 9, 50, C_GUN); rect(b, gx - 6, gy - 6, 3, 8, C_BLACK); rect(b, gx - 13, gy + 16, 22, 40, C_GREY); rect(b, gx - 10, gy + 20, 4, 30, team_of(g->me) ? C_RED : C_BLUE);
         rect(b, gx + 4, gy + 30, 18, 26, C_SKIN);
     }
+#endif
     // Nişangah
     rect(b, 159, 106, 2, 6, C_WHITE); rect(b, 159, 116, 2, 6, C_WHITE); rect(b, 151, 113, 6, 2, C_WHITE); rect(b, 163, 113, 6, 2, C_WHITE);
     // Üst: skor ve süre
@@ -1099,14 +1211,25 @@ static void draw_hud(const Band* b) {
     put_int(t, g->score[1]); text_c(b, 206, 5, t, 2, C_RED);
     int left = (int)g->time; q = put_int(t, left / 60); *q++ = ':'; *q++ = (char)('0' + left % 60 / 10); *q++ = (char)('0' + left % 60 % 10); *q = 0;
     text_c(b, 160, 5, t, 2, C_WHITE);
-    q = put_int(t, money); put_str(q, "$"); text(b, 6, 6, t, 2, C_YELLOW);
+    q = put_int(t, money); put_str(q, "$"); 
+#ifdef HD
+    text(b, top_x, 18, t, 1, C_YELLOW);
+    rect(b, top_x, 4, 34, 9, C_BLACK); rect(b, top_x + 2, 6, 30 * MAXF(0, p->hp) / 100, 5, p->hp > 35 ? C_GREEN : C_RED);
+#else
+    text(b, top_x, 6, t, 2, C_YELLOW);
     // Can
     rect(b, 6, 26, 74, 9, C_BLACK); rect(b, 8, 28, 70 * MAXF(0, p->hp) / 100, 5, p->hp > 35 ? C_GREEN : C_RED);
+#endif
     // Duraklat
     if (g->net != NET_CLIENT) { dim(b, 288, 0, 32, 26); rect(b, 298, 6, 4, 14, C_WHITE); rect(b, 306, 6, 4, 14, C_WHITE); }
     // Yön çubuğu
+#ifdef HD
+    hd_ring(b, STICK_X, STICK_Y, STICK_R);
+    hd_ring(b, STICK_X + (int)((g->stick_x + g->key_s) * 28), STICK_Y + (int)((g->stick_y - g->key_f) * 28), 15);
+#else
     circle(b, STICK_X, STICK_Y, STICK_R, C_WHITE, false);
     circle(b, STICK_X + (int)((g->stick_x + g->key_s) * 28), STICK_Y + (int)((g->stick_y - g->key_f) * 28), 14, C_WHITE, true);
+#endif
     // Düğmeler
     static const char* const NAME[4] = { "ROKET", "UÇAK", "NÜKLEER", "KAY" };
     static const char* const COST[3] = { "100$", "500$", "2500$" };
@@ -1114,6 +1237,13 @@ static void draw_hud(const Band* b) {
         int y = BTN_Y + i * BTN_STEP; bool ok = i == 3 || money >= PRICE[i];
         dim(b, BTN_X, y, BTN_W, BTN_H);
         frame(b, BTN_X, y, BTN_W, BTN_H, ok ? (i == 0 ? C_ORANGE : i == 1 ? C_GREEN : i == 2 ? C_YELLOW : C_BLUE) : C_GREY);
+#ifdef HD
+        if (i < 3) { // düğmede bombanın kendi resmi
+            const Image* m = image(R_IKON_0 + i); hd_blit(b, R_IKON_0 + i, BTN_X + BTN_W / 2 - m->w / 2, y + 2, m->w, m->h, ok ? 0 : FOG - 3);
+            text_c(b, BTN_X + BTN_W / 2, y + 29, COST[i], 1, ok ? C_YELLOW : C_CONC2);
+            continue;
+        }
+#endif
         text_c(b, BTN_X + BTN_W / 2, y + (i == 3 ? 13 : 9), NAME[i], i == 3 ? 2 : 1, ok ? C_WHITE : C_CONC2);
         if (i < 3) text_c(b, BTN_X + BTN_W / 2, y + 23, COST[i], 1, ok ? C_YELLOW : C_CONC2);
     }
@@ -1140,26 +1270,49 @@ static void draw_hud(const Band* b) {
 }
 
 static void button(const Band* b, int x, int y, int w, int h, const char* s, int size, int color) {
+#ifdef HD
+    hd_panel(b, x, y, w, h, color, C_BLACK);
+#else
     rect(b, x + 3, y + 3, w, h, C_BLACK); rect(b, x, y, w, h, color); rect(b, x, y, w, 3, C_WHITE);
+#endif
     text_c(b, x + w / 2, y + (h - 7 * size) / 2 + 1, s, size, C_WHITE);
 }
 static void draw_menu(const Band* b) {
     const Game* g = b->g; char t[40], *q;
+#ifndef HD
     dim(b, 0, 0, 320, 72);
     text_c(b, 160, 10, "NÜKLEER SAVAŞI", 3, C_YELLOW);
+#endif
     q = put_str(t, "GALİBİYET "); q = put_int(q, g->save.wins); q = put_str(q, "   REKOR "); put_int(q, g->save.best_kills);
+#ifdef HD
+    q = put_str(t, "GALİBİYET "); put_int(q, g->save.wins); text(b, 6, 8, t, 1, C_WHITE);
+    q = put_str(t, "REKOR "); put_int(q, g->save.best_kills); text(b, 262, 8, t, 1, C_WHITE);
+#else
     text_c(b, 160, 50, t, 1, C_WHITE);
+#endif
     button(b, 40, 78, 116, 40, "OYNA", 3, C_GREEN_D); button(b, 164, 78, 116, 40, "BİRLİKTE", 2, C_ORANGE);
     const char* rows[2] = { MAP_NAME[g->map_id], LEVEL_NAME[g->level] };
     for (int i = 0; i < 2; i++) {
         int y = 124 + i * 36;
+        
+#ifdef HD
+        hd_panel(b, 40, y, 240, 32, C_PANEL, i ? C_RED : C_BLUE);
+#else
         rect(b, 40, y, 240, 32, C_PANEL); frame(b, 40, y, 240, 32, i ? C_RED : C_BLUE);
+#endif
+
         text(b, 50, y + 9, "<", 2, C_YELLOW); text(b, 260, y + 9, ">", 2, C_YELLOW); text_c(b, 160, y + 9, rows[i], 2, C_WHITE);
     }
-    button(b, 40, 198, 116, 34, "BAŞARIM", 2, C_BLUE_D); button(b, 164, 198, 116, 34, "ÇIKIŞ", 2, C_RED_D);
+    button(b, 40, 198, 116, 34, "BAŞARIM", 2, C_BLUE_D); 
+#if defined(HD) && !defined(HD_KUCUK)
+    button(b, 164, 198, 116, 34, "DOKUNMA", 2, C_RED_D);
+#else
+    button(b, 164, 198, 116, 34, "ÇIKIŞ", 2, C_RED_D);
+#endif
+
 }
 static void draw_lobby(const Band* b) {
-    const Game* g = b->g; char t[40]; int n = 1;
+    const Game* g = b->g; char t[60], *q = t; int n = 1; (void)q;
     for (int i = 0; i < MAX_REMOTE; i++) n += g->joined[i];
     dim(b, 0, 0, 320, 240); dim(b, 0, 0, 320, 240);
     if (g->net == NET_CLIENT) {
@@ -1169,9 +1322,15 @@ static void draw_lobby(const Band* b) {
         return;
     }
     text_c(b, 160, 8, "BİRLİKTE OYNA", 3, C_YELLOW);
+#if defined(HD) && !defined(HD_KUCUK)
+    q = put_str(t, "1. WI-FI: "); q = put_str(q, wifi_name); q = put_str(q, "  ŞİFRE: "); put_str(q, wifi_password); text_c(b, 160, 38, t, 1, C_WHITE);
+    hd_panel(b, 20, 56, 280, 32, C_PANEL, C_YELLOW);
+    q = put_str(t, "2. CHROME: "); put_str(q, g->address); text_c(b, 160, 65, g->address[0] ? t : "AĞ AÇILIYOR...", 2, g->address[0] ? C_GREEN : C_WHITE);
+#else
     text_c(b, 160, 42, "AYNI WI-FI'DEKİ TABLET VEYA PC'DE CHROME'A YAZ:", 1, C_WHITE);
     rect(b, 20, 56, 280, 32, C_PANEL); frame(b, 20, 56, 280, 32, C_YELLOW);
     text_c(b, 160, 65, g->address[0] ? g->address : "WI-FI BAĞLI DEĞİL", 2, g->address[0] ? C_GREEN : C_RED);
+#endif
     put_str(put_int(put_str(t, "OYUNCU: "), n), "/4"); text_c(b, 160, 100, t, 3, C_WHITE);
     text_c(b, 160, 130, "BOŞ YERLERİ BOTLAR DOLDURUR", 1, C_WHITE);
     rect(b, 40, 150, 240, 34, C_PANEL); frame(b, 40, 150, 240, 34, g->versus ? C_RED : C_BLUE);
@@ -1215,7 +1374,12 @@ static void draw_toast(const Band* b) {
 
 void game_render(Game* g, uint16_t* out, int y0, int y1) {
     Band b = { g, out, y0, y1 };
+#ifdef HD
+    if (g->state == ST_MENU || g->state == ST_LOBBY) hd_menu_back(&b);
+    else if (g->state != ST_ACH) hd_world(&b);
+#else
     if (g->state != ST_ACH) { draw_world(&b); draw_mushroom(&b); }
+#endif
     switch (g->state) {
         case ST_MENU: draw_menu(&b); break;
         case ST_ACH: draw_ach(&b); break;

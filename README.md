@@ -2,9 +2,9 @@
 
 Godot 4.5 ile yapılmış 3B, üçüncü şahıs takım savaşı. Yapımcı: Çipil Games.
 
-**Oyna ve indir:** https://serefturancelik-sudo.github.io/godot-ile-grafikli-oyun/ (tarayıcı, Android APK, Windows)
+**Oyna ve indir:** https://serefturancelik-sudo.github.io/godot-ile-grafikli-oyun/ (tarayıcı, Android APK, Windows, macOS, Linux, ESP32)
 
-**ESP32 sürümü:** dokunmatik ekranlı ESP32 için yazılmış küçük sürüm [`esp32/`](esp32/) klasöründe.
+**ESP32 sürümü:** dokunmatik ekranlı ESP32 için yazılmış sürüm [`esp32/`](esp32/) klasöründe.
 
 Tek başına botlara karşı ya da oda koduyla en fazla 8 arkadaş birlikte. 3 harita, 3 bot zorluğu.
 Takımınla 5 dakikada rakipten çok eleme yap. Kazandığın parayla üç farklı nükleer bomba al.
@@ -31,22 +31,34 @@ Son 3 saniyede kepenk iner; ayakta geçemezsen altından **kayarak** gir. 16 ba�
 
 Telefonda dokunmatik düğmelerle oynanır.
 
+## Google girişini açma
+
+Kod hazır ama oyun sahibinin Google kimliği olmadan çalışmaz; kimlik yokken düğme görünmez.
+
+1. [Google Cloud Console](https://console.cloud.google.com/)'da bir proje aç, **Google Drive API**'yi etkinleştir, OAuth izin ekranını doldur.
+2. **Credentials > Create credentials > OAuth client ID** ile iki kimlik oluştur:
+   - *Web application*: Authorized JavaScript origin olarak `https://serefturancelik-sudo.github.io` yaz.
+   - *Desktop app*: Windows, macOS ve Linux için.
+3. Kimlikleri `resources/google.cfg` dosyasına yaz, sürümleri yeniden dışa aktar.
+
+Oyun yalnız adı ve kendi gizli Drive klasörünü ister; ilerleme orada saklanır. Android'de Google girişi ve Google Play Games yoktur: ikisi için de oyunun Google Play Console'da kayıtlı olması gerekir.
+
 ## Kod yapısı
 
 ```
 scripts/
-  autoload/    Events (olay yolu), GameData (kayıt), Sfx (ses havuzu), Net (çok oyunculu), Achievements (başarımlar)
+  autoload/    Events (olay yolu), GameData (kayıt), Sfx (ses havuzu), Net (çok oyunculu), Account (Google girişi), Achievements (başarımlar)
   core/        MeshKit (kodla 3B model), Mats (malzeme), BombType (veri), BombModels
   characters/  Soldier -> Player, Bot -> NetSoldier        SoldierModel (animasyon), MouseLook (fare)
   weapons/     Rocket, AirStrike, TargetMarker
   world/       Arena, MapDef (harita tarifleri), Building, Bunker, Silo, NavGrid (A*), Mood (hava)
   fx/          MushroomCloud, Fx
   match/       MatchManager (kurallar)
-  ui/          MainMenu, Shop, Hud, Minimap, TouchControls, VictoryScreen, AchievementCard, AchievementIcon
+  ui/          MainMenu, Shop, Hud, FriendMarks (arkadaş oku), Minimap, TouchControls, VictoryScreen, AchievementCard, AchievementIcon
 resources/     Bomba ayarları (.tres): fiyat, hasar, yarıçap
 shaders/       Mantar bulutu, şok dalgası, gökyüzü, zemin, çim, bayrak
 site/          Tanıtım sayfası (HTML)
-addons/        WebRTC eklentisi (Windows ve Android için)
+addons/        WebRTC eklentisi (Windows, macOS, Linux ve Android için)
 tools/         Doku, ses ve site üreten Python kodları
 tests/         Otomatik testler
 ```

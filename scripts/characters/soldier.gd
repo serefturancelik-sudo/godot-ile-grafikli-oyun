@@ -292,7 +292,7 @@ func respawn() -> void:
 	rotation.y = 0.0 if team == 0 else PI
 	model.revive()
 	if _tag:
-		_tag.visible = team == game.my_team
+		_tag.visible = team == game.my_team and peer == 0  # gerçek oyuncuyu FriendMarks gösterir
 
 
 ## Kurucudan gelen can ve durum. Kaçırılmış bir ölüm veya doğuş varsa düzeltir.
@@ -320,7 +320,7 @@ func make_tag() -> void:
 	_tag.position.y = 2.45
 	_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_tag.modulate = TEAM_COLORS[team]
-	_tag.visible = team == game.my_team
+	_tag.visible = team == game.my_team and peer == 0  # gerçek oyuncuyu FriendMarks gösterir
 	add_child(_tag)
 
 

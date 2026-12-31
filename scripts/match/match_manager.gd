@@ -45,7 +45,7 @@ var _ash: CPUParticles3D
 
 
 func _ready() -> void:
-	touch_mode = DisplayServer.is_touchscreen_available() and (OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("web_macos"))  # iPad kendini Mac olarak tanıtır
+	touch_mode = DisplayServer.is_touchscreen_available() and (OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("web_macos") or _web_touch())  # iPad kendini Mac olarak tanıtır
 	host = not Net.is_client()
 	if not Net.active():
 		Net.start_solo()
@@ -72,6 +72,12 @@ func _ready() -> void:
 		Net.match_ready(self)
 	else:
 		begin()
+
+
+## Tabletlerdeki Chrome siteyi "masaüstü" diye açar ve kendini Linux bilgisayar olarak tanıtır.
+## O yüzden tarayıcıya ana işaretçinin parmak olup olmadığı sorulur.
+static func _web_touch() -> bool:
+	return OS.has_feature("web") and bool(JavaScriptBridge.eval("matchMedia('(pointer: coarse)').matches"))
 
 
 ## Herkes hazır: savaş başlar.

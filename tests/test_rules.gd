@@ -37,6 +37,8 @@ func run() -> void:
 		"level": await test_level(int(a[1]), int(a[2]))
 		"host": await test_host()
 		"client": await test_client()
+		"google": await test_google()
+		"look": test_look()
 	print("SONUÇ %s: %d geçti, %d kaldı" % [what, passed, failed])
 	get_tree().quit(1 if failed else 0)
 
@@ -438,8 +440,9 @@ func test_host() -> void:
 	Net.code = "123456"
 	Net._connect_signal(Net.ROOM_PREFIX + "123456")
 	check(await until(func() -> bool: return Net.players.size() == 2, 20.0), "oda kurulur, ikinci oyuncu girer")
+	check(Net.players.values().all(func(p: Dictionary) -> bool: return p["team"] == 0), "arkadaş kurucuyla aynı takımda başlar")
 	Net.set_match(2, 2)
-	await wait(0.5)
+	check(await until(func() -> bool: return Net._team_count(1) == 1, 5.0), "arkadaş lobide takım değiştirebilir")
 	Net.start_match()
 	var g: MatchManager = await net_match()
 	check(g.running and g.my_team == 0 and g.soldiers[6] is NetSoldier and g.soldiers[1] is Bot, "maç başlar, konuk kırmızı takımda, boş yerler bot")
@@ -482,6 +485,7 @@ func test_client() -> void:
 	Net.join_room("123456")
 	check(await until(func() -> bool: return Net.players.size() == 2, 20.0), "kodla odaya girilir")
 	check(await until(func() -> bool: return Net.map == 2 and Net.level == 2, 5.0), "kurucunun harita ve zorluk seçimi gelir")
+	Net.switch_team()
 	var g: MatchManager = await net_match()
 	var pl: Player = g.player
 	check(g.my_team == 1 and pl.global_position.z < -60.0 and g.soldiers[0].display_name == "Kurucu" and g.arena.map["snow"], "kırmızı üste, doğru haritada doğar")
@@ -526,3 +530,47 @@ func test_client() -> void:
 	g = await net_match()
 	await wait(2.0)
 	Net.leave()
+
+
+## Kilitsiz bakışa düşen tarayıcıda kamera kendi kendine dönmemeli; işaretler ekranda doğru yere düşmeli.
+func test_look() -> void:
+	var cam: Camera3D = Camera3D.new()
+	add_child(cam)
+	cam.make_current()
+	var area: Vector2 = get_viewport().get_visible_rect().size
+	var m: Dictionary = FriendMarks.place(cam, Vector3(0, 0, -20), area)
+	check(m["inside"] and m["at"].distance_to(area / 2) < 2.0, "öndeki arkadaş ekranın ortasında işaretlenir")
+	m = FriendMarks.place(cam, Vector3(50, 0, -5), area)
+	check(not m["inside"] and m["at"].x > area.x * 0.8 and m["dir"].x > 0.9, "sağdaki arkadaş için ok sağ kenarda")
+	m = FriendMarks.place(cam, Vector3(0, 0, 30), area)
+	check(not m["inside"] and m["at"].y > area.y * 0.8, "arkadaki arkadaş için ok altta")
+
+
+## Google girişi, yerel sahte sunucuyla: tests/sahte_google.cjs çalışıyor olmalı.
+func test_google() -> void:
+	var base: String = "http://127.0.0.1:9124"
+	check(Account.available() == (Account.desktop_id != ""), "kimlik yokken Google düğmesi gizli")
+	Account.desktop_id = "deneme"
+	Account.auth_url = base + "/auth"
+	Account.token_url = base + "/token"
+	Account.api_url = base
+	GameData.xp = 100
+	GameData.achievements = {"a": 5, "b": 1}
+	Account.sign_in()
+	var h: HTTPRequest = HTTPRequest.new()
+	add_child(h)
+	h.request(Account._redirect() + "/?state=yanlis&code=calinti")
+	await h.request_completed
+	check(not Account.signed_in and Account._server != null, "state değeri yanlış istek yok sayılır")
+	h.request(Account.auth_link())  # sahte Google, onay verilmiş gibi oyuna geri yönlendirir
+	check(await until(func() -> bool: return Account.signed_in, 10.0), "PKCE ile giriş yapılır (%s)" % Account.status)
+	check(GameData.xp == 900 and GameData.achievements["a"] == 5 and GameData.achievements["b"] == 7, "internetteki kayıt yerel kayıtla birleşir")
+	await wait(1.5)
+	h = HTTPRequest.new()
+	add_child(h)
+	h.request(base + "/son")
+	var r: Array = await h.request_completed
+	var up: Variant = JSON.parse_string((r[3] as PackedByteArray).get_string_from_utf8())
+	check(up is Dictionary and int(up["xp"]) == 900 and int(up["achievements"]["a"]) == 5, "birleşen kayıt internete yazılır")
+	Account.sign_out()
+	check(not Account.signed_in and Account._token == "", "çıkış yapılır")

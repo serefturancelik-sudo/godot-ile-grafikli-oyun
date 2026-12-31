@@ -38,11 +38,20 @@ struct Conn {
     char key[28];      // Sec-WebSocket-Key
     uint8_t in[24];    // gelen WebSocket paketi
     uint8_t out[SNAPSHOT_MAX + 8];
+#ifdef HD
+    NetFile file; // kalan kısım
+    bool wants_assets;
+#else
     FILE* file;
+#endif
 };
 struct Net {
     Game* game;
+#ifdef HD
+    NetFile page, assets;
+#else
     const char* page;
+#endif
     int listener;
     int port;
     uint32_t next_address;
@@ -91,7 +100,9 @@ static void base64_20(const uint8_t* in, char* out) { // 20 bayt -> 28 harf
 static void drop(Net* n, Conn* c) {
     if (c->mode == FREE) return;
     if (c->player >= 0) game_leave(n->game, c->player);
+#ifndef HD
     if (c->file) fclose(c->file);
+#endif
     net_shut(c->fd);
     memset(c, 0, sizeof(*c));
     c->player = -1;
@@ -144,8 +155,19 @@ static void answer(Net* n, Conn* c) {
         return;
     }
     c->mode = REPLY;
+#ifdef HD
+    if (c->wants_assets) c->file = n->assets; else if (c->wants_page) c->file = n->page;
+    if (c->wants_assets) { // sayfadaki adresi içeriğe göre değişir, tarayıcı bir kez indirip saklayabilir
+        put_text(c, "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: max-age=31536000, immutable\r\nConnection: close\r\nContent-Length: ");
+        char size[16]; snprintf(size, sizeof(size), "%u\r\n\r\n", (unsigned)n->assets.size); put_text(c, size);
+        return;
+    }
+    const bool found = c->file.size > 0;
+#else
     if (c->wants_page) c->file = fopen(n->page, "rb");
-    put_text(c, c->file ? "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    const bool found = c->file != nullptr;
+#endif
+    put_text(c, found ? "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
                         : "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
 }
 
@@ -160,6 +182,9 @@ static bool read_request(Net* n, Conn* c) {
                 c->line[c->line_len] = 0;
                 if (c->line_len == 0) { answer(n, c); break; }
                 if (starts(c->line, "get / ")) c->wants_page = true;
+#ifdef HD
+                if (starts(c->line, "get /veri.bin")) c->wants_assets = true;
+#endif
                 if (starts(c->line, "sec-websocket-key: ")) { strncpy(c->key, c->line + 19, sizeof(c->key) - 1); }
                 c->line_len = 0;
             } else if (buffer[i] != '\r' && c->line_len < sizeof(c->line) - 1) c->line[c->line_len++] = buffer[i];
@@ -168,6 +193,23 @@ static bool read_request(Net* n, Conn* c) {
     return true;
 }
 
+#ifdef HD
+static bool send_page(Conn* c) {
+    if (!flush(c)) return false;
+    if (c->out_len) return true;
+    while (c->file.size) {
+        const int sent = send(c->fd, c->file.data, c->file.size < 4096 ? c->file.size : 4096, MSG_DONTWAIT | MSG_NOSIGNAL);
+        if (sent <= 0) return sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+        c->file.data += sent;
+        c->file.size -= sent;
+    }
+    return false; // bitti
+}
+bool net_busy(const Net* n) {
+    if (n) for (const Conn& c : n->conns) if (c.mode == REPLY || c.mode == REQUEST) return true;
+    return false;
+}
+#else
 static bool send_page(Conn* c) {
     for (int i = 0; i < 12; i++) {
         if (!flush(c)) return false;
@@ -179,6 +221,8 @@ static bool send_page(Conn* c) {
     }
     return true;
 }
+
+#endif
 
 static bool read_socket(Net* n, Conn* c, uint32_t now) {
     while (true) {
@@ -215,6 +259,9 @@ static bool serve_socket(Net* n, Conn* c, uint32_t now) {
 }
 
 /** Kutunun ağdaki adresi: paket göndermeden, dışarı giden yolun adresi sorulur */
+#if defined(HD) && !defined(HD_KUCUK)
+static void update_address(Net* n) { game_set_address(n->game, "192.168.4.1"); } // kutunun kendi ağındaki sabit adresi
+#else
 static void update_address(Net* n) {
     char text[28] = "";
     const int fd = socket(AF_INET, SOCK_DGRAM, 0);
@@ -233,6 +280,8 @@ static void update_address(Net* n) {
     game_set_address(n->game, text);
 }
 
+#endif
+
 static int listen_on(int port) {
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
@@ -246,11 +295,18 @@ static int listen_on(int port) {
     return -1;
 }
 
+#ifdef HD
+Net* net_open(Game* game, NetFile page, NetFile assets) {
+#else
 Net* net_open(Game* game, const char* page) {
+#endif
     auto* n = static_cast<Net*>(calloc(1, sizeof(Net)));
     if (!n) return nullptr;
     n->game = game;
     n->page = page;
+#ifdef HD
+    n->assets = assets;
+#endif
     for (Conn& c : n->conns) c.player = -1;
     n->port = 80;
     n->listener = listen_on(80);
@@ -277,7 +333,13 @@ void net_poll(Net* n, uint32_t now) {
     for (Conn& c : n->conns) {
         bool ok = true;
         if (c.mode == REQUEST) ok = read_request(n, &c);
-        else if (c.mode == REPLY) { const int before = c.out_pos; ok = send_page(&c); if (c.out_pos != before) c.last_seen = now; }
+        else if (c.mode == REPLY) {
+#ifdef HD
+            const uint32_t before = c.file.size + c.out_len - c.out_pos; ok = send_page(&c); if (c.file.size + c.out_len - c.out_pos != before) c.last_seen = now;
+#else
+            const int before = c.out_pos; ok = send_page(&c); if (c.out_pos != before) c.last_seen = now;
+#endif
+        }
         else if (c.mode == SOCKET) ok = serve_socket(n, &c, now);
         if (!ok || now - c.last_seen > TIMEOUT_MS) drop(n, &c);
     }

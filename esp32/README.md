@@ -1,5 +1,18 @@
 # Nükleer Savaşı - ESP32 sürümü
 
+ESP32 sürümü üç şekilde kurulur. İlk ikisi [siteden](https://serefturancelik-sudo.github.io/godot-ile-grafikli-oyun/esp32/), Chrome ile USB üzerinden yüklenir; Android tablette sürücü gerekmez.
+
+| Sürüm | Ne olur | Klasör |
+|---|---|---|
+| Tactility + oyun (`NukleerSavasi_Tactility.bin`) | Tactility'nin içinde yerleşik uygulama. Resimler yarı boydadır. | `tactility/` |
+| Yalnız oyun (`NukleerSavasi_ESP32.bin`) | Kutu doğrudan oyunla açılır, kendi Wi-Fi ağını kurar. | `firmware/` |
+| Uygulama paketi (`.app`) | Karttaki yazılıma dokunmaz, SD karta kurulur. Eski, sade görüntü. | bu klasör |
+
+İlk iki sürümde görüntüler orijinal oyunun modellerinden çekilir (`tests/esp32_resim.gd`), `araclar/veri_uret.py` tek dosyaya paketler, `main/Source/hd.h` çizer. BİRLİKTE'de gerçek arkadaşın üstünde sarı ok ve uzaklık görünür.
+
+Tactility'li sürümü derlemek için (ESP-IDF 6.1): `python3 tactility/kur.py <Tactility klasörü>`, sonra o klasörde `python device.py cipil-esp32 && idf.py build`. Tactility GPL 3.0 lisanslıdır.
+
+## Uygulama paketi (.app)
 Oyunun, [Tactility 0.12](https://tactilityproject.org) kurulu, 320x240 dokunmatik ekranlı bir ESP32'de çalışan küçük sürümü. Godot ESP32'de çalışmadığı için baştan C/C++ ile yazıldı. Ayrı bir uygulama olarak (`.app`) SD karta kurulur, karttaki yazılıma dokunmaz.
 
 Var olanlar: 4'e 4 maç (3 dakika), 3 harita, 3 bot zorluğu, roket (100 $), uçak bombası (500 $), nükleer bomba (2.500 $), 25 saniyelik siren, kapanan sığınak kapısının altından kayma, 10 başarım, SD karta kayıt. Aynı Wi-Fi'deki tablet, telefon ve PC ile 4 kişiye kadar birlikte oynanır. Ses yok.

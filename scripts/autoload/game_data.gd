@@ -3,6 +3,8 @@ extends Node
 ## user://kayit.json dosyasına yazılır.
 
 signal changed
+## Kayıt yazıldı; Google hesabı açıksa internete de saklanır.
+signal saved
 
 const SAVE_PATH: String = "user://kayit.json"
 const RANKS: Array[String] = ["Er", "Onbaşı", "Çavuş", "Üsteğmen", "Yüzbaşı", "Binbaşı", "Albay", "Komutan"]
@@ -120,8 +122,13 @@ func save_game() -> void:
 		return
 	var f: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"name": player_name, "money": money, "xp": xp, "inventory": inventory,
-			"scores": scores, "stats": stats, "settings": settings, "achievements": achievements}))
+		f.store_string(JSON.stringify(to_dict()))
+	saved.emit()
+
+
+func to_dict() -> Dictionary:
+	return {"name": player_name, "money": money, "xp": xp, "inventory": inventory,
+		"scores": scores, "stats": stats, "settings": settings, "achievements": achievements}
 
 
 func load_game() -> void:
@@ -134,14 +141,30 @@ func load_game() -> void:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
 	if not data is Dictionary:
 		return
-	player_name = str(data.get("name", player_name))
+	_apply_progress(data)
+	settings.merge(data.get("settings", {}), true)
+	scores = data.get("scores", [])
+	achievements = data.get("achievements", {})
+
+
+func _apply_progress(data: Dictionary) -> void:
+	player_name = str(data.get("name", player_name)).left(16)
 	money = int(data.get("money", money))
 	xp = int(data.get("xp", xp))
 	inventory.merge(data.get("inventory", {}), true)
 	stats.merge(data.get("stats", {}), true)
-	settings.merge(data.get("settings", {}), true)
-	scores = data.get("scores", [])
-	achievements = data.get("achievements", {})
+
+
+## İnternetteki kayıtla birleştirir: XP'si çok olan taraf geçerlidir, başarımlar ve skorlar iki taraftan toplanır.
+func merge_cloud(data: Dictionary) -> void:
+	if int(data.get("xp", 0)) >= xp:
+		_apply_progress(data)
+	var other: Dictionary = data.get("achievements", {})
+	for id: String in other:
+		achievements[id] = maxi(int(achievements.get(id, 0)), int(other[id]))
+	for s: Dictionary in data.get("scores", []):
+		if not scores.any(func(o: Dictionary) -> bool: return o["name"] == s["name"] and int(o["score"]) == int(s["score"])):
+			add_score(str(s["name"]), int(s["score"]))
 
 
 func money_text(amount: int) -> String:

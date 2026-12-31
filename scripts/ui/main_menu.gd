@@ -169,7 +169,7 @@ func _make_ui() -> void:
 		b.modulate.a = 0.0
 		_slide_in(b, _left.get_child_count() * 0.06)
 	(_left.get_child(0) as Button).grab_focus()
-	var credit: Label = UiKit.label("Yapımcı: Çipil Games   ·   Sürüm 3.1", 18, Color.WHITE, 6)
+	var credit: Label = UiKit.label("Yapımcı: Çipil Games   ·   Sürüm 3.2", 18, Color.WHITE, 6)
 	_ui.add_child(credit)
 	credit.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	credit.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -444,6 +444,26 @@ func _name_row(v: VBoxContainer) -> void:
 	_row(v, "Oyuncu adı").add_child(e)
 
 
+func _google_row(v: VBoxContainer) -> void:
+	var b: Button = UiKit.button("", UiKit.BLUE, 19, "", Vector2(300, 44))
+	b.pressed.connect(func() -> void:
+		if Account.signed_in:
+			Account.sign_out()
+		else:
+			Account.sign_in())
+	_row(v, "Google hesabı").add_child(b)
+	var info: Label = UiKit.label("", 18, Color(0.8, 0.85, 0.9))
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.custom_minimum_size.x = 560
+	v.add_child(info)
+	var show_state: Callable = func() -> void:
+		b.text = "ÇIKIŞ YAP" if Account.signed_in else "GOOGLE İLE GİRİŞ YAP"
+		info.text = Account.status if Account.status != "" else "İlerlemen kendi Google Drive'ında saklanır, başka cihazda sürer."
+	show_state.call()
+	Account.changed.connect(show_state)
+	v.tree_exiting.connect(func() -> void: Account.changed.disconnect(show_state))
+
+
 func _open_shop() -> void:
 	var s: Shop = Shop.new()
 	_ui.add_child(s)
@@ -623,6 +643,8 @@ func _open_scores() -> void:
 func _open_settings() -> void:
 	var v: VBoxContainer = _window("AYARLAR", UiKit.SLATE)
 	_name_row(v)
+	if Account.available():
+		_google_row(v)
 	for s: Array in [["Müzik", "music", 0.0, 1.0], ["Efektler", "sfx", 0.0, 1.0], ["Fare hassasiyeti", "sensitivity", 0.3, 2.5]]:
 		var h: HSlider = HSlider.new()
 		h.min_value = s[2]

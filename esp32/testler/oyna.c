@@ -1,5 +1,10 @@
 // Oyunu bilgisayarda, ekransız oynatıp denetler ve kareleri PPM olarak yazar.
 // Derleme: gcc -O2 -fsanitize=address,undefined -I../main/Source oyna.c -lm -o oyna && ./oyna <klasör>
+#ifdef HD_KUCUK
+#define VERI "../tactility/veri.bin"
+#else
+#define VERI "../firmware/veri.bin"
+#endif
 #include "../main/Source/game.c"
 #include <stdio.h>
 #include <time.h>
@@ -17,6 +22,9 @@ static void shot(Game* g, const char* dir, const char* name) {
 static void tap(Game* g, int x, int y) { game_update(g, .03f, false, 0, 0); game_update(g, .03f, true, x, y); game_update(g, .03f, false, 0, 0); }
 static Game* begin(int map, int level) { SaveData s = {0}; Game* g = game_create(&s, 77 + map, false); g->map_id = map; g->level = level; tap(g, 100, 95); return g; }
 int main(int argc, char** argv) {
+#ifdef HD
+    { FILE* f = fopen(VERI, "rb"); static uint8_t data[4 << 20]; check(f && fread(data, 1, sizeof data, f) > 1000, "veri.bin"); fclose(f); game_set_assets(data); }
+#endif
     const char* d = argc > 1 ? argv[1] : ".";
     printf("Game yapisi: %zu bayt\n", sizeof(Game));
     SaveData s = {0};
@@ -90,6 +98,7 @@ int main(int argc, char** argv) {
             game_message(c[i], b); game_input(g, id[i], b, INPUT_SIZE);
         }
         if (t == 30) { check(c[0]->me == 4 && c[1]->me == 1, "karsi takimlar"); shot(c[0], d, "c_kirmizi"); check(dist2d(c[0]->s[4].x - g->s[4].x, c[0]->s[4].y - g->s[4].y) < .5f, "yer iki tarafta ayni"); }
+        if (t == 32) { check(is_human(c[1], 0) && is_human(c[0], 4) && !is_human(c[1], 2), "arkadas taninir"); Soldier* m = &c[1]->s[0]; const Soldier old = *m; m->alive = true; m->x = c[1]->s[1].x + 3 * cosf(c[1]->s[1].angle); m->y = c[1]->s[1].y + 3 * sinf(c[1]->s[1].angle); shot(c[1], d, "d_arkadas"); m->x = c[1]->s[1].x - 3 * cosf(c[1]->s[1].angle + .6f); m->y = c[1]->s[1].y - 3 * sinf(c[1]->s[1].angle + .6f); shot(c[1], d, "d_arkadas_yan"); *m = old; }
         if (t == 101) { bool rocket = false; for (int k = 0; k < MAX_FX; k++) rocket |= g->fx[k].kind == FX_ROCKET || g->fx[k].kind == FX_BOOM; check(rocket, "uzaktaki oyuncunun roketi"); }
         if (t == 1500) { check(c[0]->score[0] == g->score[0] || c[0]->score[0] + 1 >= g->score[0], "skor ayni"); g->p[4].money = 2500; int n = game_snapshot(g, 0, b); game_apply(c[0], b, n); if (!g->s[4].alive) { g->s[4].alive = true; g->s[4].hp = 100; c[0]->s[4].alive = true; } game_button(c[0], 2); game_message(c[0], b); game_input(g, 0, b, INPUT_SIZE); check(g->nuke > 24, "uzaktaki oyuncu nukleer atti"); }
         if (t == 2400) { check(g->ash && c[0]->ash && c[1]->ash, "patlama iki ekranda"); game_leave(g, 1); }

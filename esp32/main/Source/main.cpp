@@ -27,8 +27,17 @@
 
 #include <stdlib.h>
 
+#ifdef HD_KUCUK // Tactility'nin içindeki sürüm: resimler ve sayfa flaşta
+extern const uint8_t assets_start[] asm("_binary_veri_bin_start"), assets_end[] asm("_binary_veri_bin_end");
+extern const uint8_t page_start[] asm("_binary_oyun_hd_html_gz_start"), page_end[] asm("_binary_oyun_hd_html_gz_end");
+#endif
+
 static const char* const APP_ID = "cipilgames.nukleersavasi";
-static constexpr int BAND = 16; // bir seferde çizilen satır: 320 x 16 x 2 = 10 KB
+#ifdef HD_KUCUK
+static constexpr int BAND = 8; // bir seferde çizilen satır: 320 x 8 x 2 = 5 KB
+#else
+static constexpr int BAND = 16; // 10 KB
+#endif
 
 // Ekrana gönderme ayrı bir görevde yapılır: bir şerit yollanırken işlemci sıradaki şeridi çizer
 struct Sender {
@@ -140,6 +149,9 @@ static void show_error(const char* message) {
 static bool run(Sender* s, Touch* touch, bool swapped) {
     SaveData save {};
     load(&save);
+#ifdef HD_KUCUK
+    game_set_assets(assets_start);
+#endif
     s->buffers[0] = alloc_band();
     s->buffers[1] = alloc_band();
     Game* game = game_create(&save, xTaskGetTickCount() * 2654435761u, swapped);
@@ -160,8 +172,10 @@ static bool run(Sender* s, Touch* touch, bool swapped) {
         int frames = 0;
         Net* net = nullptr;
         TickType_t net_retry = last;
+#ifndef HD_KUCUK
         char page[160];
         const bool has_page = app_paths_get_assets_path(APP_ID, "oyun.html.gz", page, sizeof(page)) == ERROR_NONE;
+#endif
         while (!closing && !game_wants_exit(game)) {
             AppEvent event {};
             while (app_event_poll(&events, &event) == ERROR_NONE) if (event.type == APP_EVENT_CLOSE) closing = true;
@@ -176,7 +190,14 @@ static bool run(Sender* s, Touch* touch, bool swapped) {
 
             if (!game_is_host(game)) { net_close(net); net = nullptr; }
             else if (net) net_poll(net, now * portTICK_PERIOD_MS);
-            else if (has_page && static_cast<int32_t>(now - net_retry) >= 0) { net = net_open(game, page); net_retry = now + pdMS_TO_TICKS(2000); }
+            else if (static_cast<int32_t>(now - net_retry) >= 0) {
+                net_retry = now + pdMS_TO_TICKS(2000);
+#ifdef HD_KUCUK
+                net = net_open(game, { page_start, static_cast<uint32_t>(page_end - page_start) }, { assets_start, static_cast<uint32_t>(assets_end - assets_start) });
+#else
+                if (has_page) net = net_open(game, page);
+#endif
+            }
 
             game_prepare(game);
             for (int row = 0; row < SCR_H; row += BAND) {
@@ -210,7 +231,11 @@ static bool run(Sender* s, Touch* touch, bool swapped) {
     return ok;
 }
 
+#ifdef HD_KUCUK
+extern "C" int nukleer_main(int, char**) {
+#else
 extern "C" int main(int, char**) {
+#endif
     Sender sender {};
     Touch touch {};
     const char* error = nullptr;

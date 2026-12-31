@@ -13,7 +13,7 @@ signal closed(reason: String)
 
 enum Mode { SOLO, HOST, CLIENT }
 
-const VERSION: int = 2
+const VERSION: int = 3
 const MAX_PLAYERS: int = 8
 const TEAM_SIZE: int = 6
 const SITE: String = "https://serefturancelik-sudo.github.io/godot-ile-grafikli-oyun/oyna/?oda="
@@ -283,13 +283,19 @@ func _hello(who: String, version: int) -> void:
 		_kick.rpc_id(peer, "Oyun sürümlerin farklı. İkiniz de en son sürümü açın." if version != VERSION else "Odaya şu an girilemiyor.")
 		return
 	who = who.strip_edges().left(16)
-	players[peer] = {"name": who if who != "" else "Oyuncu", "team": 0 if _team_count(0) <= _team_count(1) else 1}
+	players[peer] = {"name": who if who != "" else "Oyuncu", "team": _team_for_friend()}
 	_send_lobby()
 
 
 @rpc("authority", "reliable")
 func _kick(reason: String) -> void:
 	_fail(reason)
+
+
+## Arkadaşlar kurucunun takımında başlar; takım dolarsa öbürüne geçer. Lobide değiştirilebilir.
+func _team_for_friend() -> int:
+	var mine: int = players[1]["team"]
+	return mine if _team_count(mine) < TEAM_SIZE else 1 - mine
 
 
 func _team_count(team: int) -> int:

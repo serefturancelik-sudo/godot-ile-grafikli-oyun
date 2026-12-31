@@ -1,0 +1,6 @@
+dependencies:
+- Platforms/platform-esp32
+- Drivers/ili9341-module
+- Drivers/xpt2046-softspi-module
+dts: cipil,esp32.dts
+dts-only: true

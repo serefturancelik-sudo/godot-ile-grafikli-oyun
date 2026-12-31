@@ -35,7 +35,11 @@ func _draw() -> void:
 	draw_rect(Rect2(-Arena.HALF_X, -Arena.HALF_Z, Arena.HALF_X * 2, Arena.HALF_Z * 2), Color(0.9, 0.9, 0.9, 0.6), false, 0.6)
 	for s: Soldier in game.soldiers:
 		if s.alive and s != game.player:
-			if s.team == game.my_team or s.global_position.distance_to(game.player.global_position) < 26.0:
+			var friend: bool = s.peer != 0 and s.team == game.my_team
+			if friend:
+				draw_circle(Vector2(s.global_position.x, s.global_position.z), 4.2, Color.BLACK)
+				draw_circle(Vector2(s.global_position.x, s.global_position.z), 3.4, FriendMarks.GOLD)
+			elif s.team == game.my_team or s.global_position.distance_to(game.player.global_position) < 26.0:
 				draw_circle(Vector2(s.global_position.x, s.global_position.z), 1.7, Soldier.TEAM_COLORS[s.team])
 	if game.strike_target != Vector3.INF:
 		var t: Vector2 = Vector2(game.strike_target.x, game.strike_target.z)

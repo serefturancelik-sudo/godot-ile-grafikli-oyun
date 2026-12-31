@@ -51,14 +51,16 @@ func _ready() -> void:
 	_root = _full(Control.new(), self)
 	_make_overlays()
 	_play = _full(Control.new(), _root)
+	if Net.active():
+		var marks: FriendMarks = FriendMarks.new()
+		marks.game = game
+		_full(marks, _play)
 	_make_top()
 	_make_bottom()
 	_make_feeds()
 	_make_messages()
 	if game.touch_mode:
-		var t: TouchControls = TouchControls.new()
-		t.player = game.player
-		_play.add_child(t)
+		_add_touch()
 	_make_buttons()
 	Events.kill_feed.connect(_on_kill)
 	Net.closed.connect(_on_closed)
@@ -427,6 +429,12 @@ func _draw_cross() -> void:
 			_cross.draw_line(c + d * 9, c + d * 19, col, 3.5)
 
 
+func _add_touch() -> void:
+	var t: TouchControls = TouchControls.new()
+	t.player = game.player
+	_play.add_child(t)
+
+
 ## Tarayıcıda Esc fareyi serbest bırakır ama oyuna haber vermez; kilit kaybolunca biz duraklatırız.
 func _watch_mouse(delta: float) -> void:
 	var locked: bool = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
@@ -437,17 +445,18 @@ func _watch_mouse(delta: float) -> void:
 		open_pause()
 	if locked:
 		_lock_fails = 0
+		look.free_mode = false
 		_lock_wait = 0.0
 	elif _lock_wait > 0.0:
 		_lock_wait -= delta
 		if _lock_wait <= 0.0 and not game.menu_open:
 			_lock_fails += 1
 			look.free_mode = _lock_fails >= 3  # bu sayfa kilide hiç izin vermiyor
-	if look.web and look.free_mode and not locked and _mouse_inside and game.running and not game.menu_open:
+	if look.web and look.free_mode and not locked and _mouse_inside and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and game.running and not game.menu_open:
 		_edge_turn(delta)
 
 
-## Kilitsiz bakış: fare kenara gelince yavaşça dönmeye devam et.
+## Kilitsiz bakış: düğme basılıyken fare kenardaysa yavaşça döner. Basılı değilken kamera asla kendi kendine dönmez.
 func _edge_turn(delta: float) -> void:
 	var m: Vector2 = _root.get_local_mouse_position()
 	var edge: float = 70.0  # kenara yaklaştıkça hızlanır
@@ -456,6 +465,11 @@ func _edge_turn(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed and not game.touch_mode:  # tablet kendini bilgisayar diye tanıttı
+		game.touch_mode = true
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		game.player.mouse_look.free_mode = false
+		_add_touch()
 	if not game.running:
 		return
 	if event is InputEventMouseButton and event.pressed and not game.touch_mode and not game.menu_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:

@@ -10,7 +10,13 @@ canvas{position:fixed;inset:0;margin:auto;width:min(100vw,133.33vh);height:min(7
 const kod="@@WASM@@",not=document.getElementById('not'),c=document.getElementById('c'),ctx=c.getContext('2d'),resim=ctx.createImageData(320,240);
 const dokunmatik=matchMedia('(pointer:coarse)').matches;
 const ipucu=dokunmatik?'Sol taraf: yürü · Sağ taraf: kaydırıp bak · Düşmana bakınca kendisi ateş eder':'WASD: yürü · Fare: bak · 1 2 3: bombalar · Shift: kay · Düşmana bakınca kendisi ateş eder';
-WebAssembly.instantiate(Uint8Array.from(atob(kod),h=>h.charCodeAt(0)),{env:{sinf:Math.sin,cosf:Math.cos,atan2f:Math.atan2}}).then(({instance:{exports:o}})=>{
+WebAssembly.instantiate(Uint8Array.from(atob(kod),h=>h.charCodeAt(0)),{env:{sinf:Math.sin,cosf:Math.cos,atan2f:Math.atan2}}).then(async({instance:{exports:o}})=>{
+if(o.assets){ // resimler ayrı dosyada: ilk girişte indirilir, sonra tarayıcı saklar
+  const cevap=await fetch('/veri.bin?@@SURUM@@'),oku=cevap.body.getReader(),toplam=+cevap.headers.get('content-length')||3e6;
+  const yer=o.memory.grow(Math.ceil(toplam/65536)+1)*65536;let n=0;
+  for(;;){const{done,value}=await oku.read();if(done)break;new Uint8Array(o.memory.buffer).set(value,yer+n);n+=value.length;not.textContent='Oyun indiriliyor: %'+(n/toplam*100|0)}
+  o.assets(yer);
+}
 const bellek=o.memory.buffer,ekran=new Uint16Array(bellek,o.screen(),76800),tampon=new Uint8Array(bellek,o.buffer(),300),kayit=new Int32Array(bellek,o.save(),4);
 try{kayit.set(JSON.parse(localStorage.nukleer))}catch(e){}
 o.start(Math.random()*2**31|0);
