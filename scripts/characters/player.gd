@@ -14,6 +14,9 @@ var bombs_used: int = 0
 var touch_move: Vector2 = Vector2.ZERO
 var touch_fire: bool = false
 var touch_jump: bool = false
+var touch_slide: bool = false
+## Tarayıcı fare kilidi ve sıçrama süzgeci.
+var mouse_look: MouseLook = MouseLook.new()
 var _zoom: float = 0.0
 var _cam_back: float = 3.6
 var _cam_ball: SphereShape3D = SphereShape3D.new()
@@ -22,6 +25,7 @@ var _shake_time: float = 0.0
 var _bomb_cooldown: float = 0.0
 var _marker: Node3D
 var _held_fire: bool = false
+var _low_view: float = 0.0
 
 
 func setup(p_game: MatchManager, p_team: int, p_index: int, p_name: String) -> void:
@@ -49,7 +53,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not alive or game.frozen or game.menu_open:
 		return
 	if event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION and not game.touch_mode:
-		look(event.relative.limit_length(220.0))  # bazı tarayıcılar arada dev sıçrama gönderir
+		mouse_look.moved(self, event.relative)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			select((slot + 3) % 4)
@@ -60,6 +64,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			select(event.physical_keycode - KEY_1)
 		elif event.physical_keycode == KEY_R:
 			reload()
+		elif event.physical_keycode == KEY_C or (event.physical_keycode == KEY_CTRL and not OS.has_feature("web")):  # tarayıcıda Ctrl+W sekmeyi kapatır
+			touch_slide = true
 
 
 func look(relative: Vector2) -> void:
@@ -96,9 +102,19 @@ func think(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, dir.x * speed, delta * 45.0)
 	velocity.z = move_toward(velocity.z, dir.z * speed, delta * 45.0)
 	if is_on_floor() and not busy and (Input.is_physical_key_pressed(KEY_SPACE) or touch_jump):
-		velocity.y = 7.6
+		if sliding <= 0.0 or _can_stand():
+			velocity.y = 7.6
+			if sliding > 0.0:
+				end_slide()
 	touch_jump = false
-	var fire: bool = not busy and (touch_fire or not game.touch_mode and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+	if touch_slide and not busy:
+		# Duruyorken basılırsa baktığı yöne kayar
+		if start_slide(dir if dir.length() > 0.1 else -global_basis.z):
+			Events.player_slid.emit()
+	touch_slide = false
+	var pressed: bool = not busy and (touch_fire or not game.touch_mode and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
+	# Fareyi kilitlemek için yapılan tıklama silah ateşlemez
+	var fire: bool = pressed and (game.touch_mode or not mouse_look.waiting())
 	var aim: Vector3 = aim_point()
 	if slot == Slot.RIFLE:
 		if fire:
@@ -106,7 +122,7 @@ func think(delta: float) -> void:
 				pitch = minf(1.0, pitch + 0.0035)
 	elif fire and not _held_fire and _bomb_cooldown <= 0.0:
 		_use_bomb(aim)
-	_held_fire = fire
+	_held_fire = pressed
 	_marker.visible = slot == Slot.AIR and game.strike_target == Vector3.INF
 	if _marker.visible:
 		_marker.global_position = ground_target(aim)
@@ -144,6 +160,7 @@ func _use_bomb(aim: Vector3) -> void:
 		return
 	GameData.use_bomb(bomb.id)
 	bombs_used += 1
+	Events.player_bomb.emit(bomb.id)
 	_bomb_cooldown = 1.2
 	if bomb.delivery == BombType.Delivery.ROCKET:
 		model.recoil(3.0)
@@ -176,6 +193,7 @@ func _feel_hit(amount: float, sound: bool) -> void:
 func fall() -> void:
 	_marker.visible = false
 	touch_fire = false
+	Events.player_died.emit()
 	super.fall()
 
 
@@ -198,7 +216,8 @@ func _process(delta: float) -> void:
 
 func _place_camera(delta: float) -> void:
 	var basis_: Basis = Basis.from_euler(Vector3(pitch, yaw, 0))
-	var center: Vector3 = smooth_position() + Vector3.UP * (1.85 if alive else 1.2)
+	_low_view = lerpf(_low_view, float(sliding > 0.0), 1.0 - exp(-delta * 10.0))
+	var center: Vector3 = smooth_position() + Vector3.UP * (lerpf(1.85, 1.05, _low_view) if alive else 1.2)
 	var pivot: Vector3 = center + basis_.x * lerpf(0.75, 0.6, _zoom)
 	var back: float = lerpf(3.6, 1.7, _zoom) if alive else 6.0
 	if is_inside_tree():
@@ -209,7 +228,7 @@ func _place_camera(delta: float) -> void:
 	var want: Vector3 = pivot + basis_.z * _cam_back + Vector3.UP * 0.25 * clampf(_cam_back / 1.7, 0.0, 1.0)
 	model.visible = _cam_back > (0.9 if model.visible else 1.15)  # kamera çok yakınsa kafanın içi görünmesin
 	camera.global_transform = Transform3D(basis_, want)
-	camera.fov = lerpf(68.0, 46.0, _zoom)
+	camera.fov = lerpf(68.0, 46.0, _zoom) + _low_view * 9.0
 	_shake_time -= delta
 	if _shake_time > 0.0:
 		var a: float = _shake * minf(1.0, _shake_time)

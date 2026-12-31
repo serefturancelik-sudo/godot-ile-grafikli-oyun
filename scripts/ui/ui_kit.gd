@@ -30,6 +30,33 @@ static func icon(icon_name: String, size: float, tint: Color = Color.WHITE) -> T
 	return t
 
 
+## Kısa büyüyüp yerine oturma.
+static func bump(c: Control, amount: float = 1.15) -> void:
+	c.pivot_offset = c.size / 2
+	c.scale = Vector2.ONE * amount
+	c.create_tween().tween_property(c, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## Pencere açılışı: ortasından büyür. Boyut ilk karede belli olduğu için ertelenir.
+static func pop(c: Control, delay: float = 0.0) -> void:
+	c.scale = Vector2.ONE * 0.01
+	await c.get_tree().process_frame
+	if not is_instance_valid(c):
+		return
+	c.pivot_offset = c.size / 2
+	c.scale = Vector2.ONE * 0.72
+	var a: float = c.modulate.a
+	c.modulate.a = 0.0
+	var t: Tween = c.create_tween().set_parallel()
+	t.tween_property(c, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).set_delay(delay)
+	t.tween_property(c, "modulate:a", a, 0.15).set_delay(delay)
+
+
+static func fade_in(c: CanvasItem, seconds: float = 0.18) -> void:
+	c.modulate.a = 0.0
+	c.create_tween().tween_property(c, "modulate:a", 1.0, seconds)
+
+
 static func label(text: String, size: int, col: Color = Color.WHITE, outline: int = 0, heavy: bool = false) -> Label:
 	var l: Label = Label.new()
 	l.text = text
@@ -110,7 +137,10 @@ static func button(text: String, col: Color, font_size: int = 26, icon_name: Str
 	row.add_child(l)
 	if min_size.x == 0.0:
 		b.custom_minimum_size.x = l.get_minimum_size().x + 40 + (font_size * 1.3 + 12 if icon_name != "" else 0.0)
-	b.pressed.connect(func() -> void: Sfx.play("click"))
+	b.pressed.connect(func() -> void:
+		Sfx.play("click")
+		if b.is_inside_tree():
+			bump(b, 0.92))
 	b.mouse_entered.connect(func() -> void:
 		b.pivot_offset = b.size / 2
 		b.create_tween().tween_property(b, "scale", Vector2.ONE * 1.035, 0.08))
@@ -138,8 +168,20 @@ static func money_chip() -> PanelContainer:
 	r.add_child(icon("coin", 34))
 	var l: Label = label("", 25, CASH, 5)
 	r.add_child(l)
-	var refresh: Callable = func() -> void: l.text = "%s $" % GameData.money_text(GameData.money)
-	refresh.call()
+	# Para değişince sayı akarak yeni değere gelir
+	var show: Callable = func(v: float) -> void:
+		l.set_meta("v", v)
+		l.text = "%s $" % GameData.money_text(int(v))
+	show.call(float(GameData.money))
+	var refresh: Callable = func() -> void:
+		var from: float = l.get_meta("v")
+		if int(from) != GameData.money and p.is_inside_tree():
+			if l.has_meta("t"):
+				(l.get_meta("t") as Tween).kill()
+			var t: Tween = l.create_tween()
+			t.tween_method(show, from, float(GameData.money), 0.5)
+			l.set_meta("t", t)
+			bump(p, 1.12)
 	GameData.changed.connect(refresh)
 	p.tree_exiting.connect(func() -> void: GameData.changed.disconnect(refresh))
 	return p

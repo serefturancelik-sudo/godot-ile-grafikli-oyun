@@ -39,6 +39,7 @@ var _big_by: Soldier
 var _big_bomb: BombType
 var _doors_closed: bool = false
 var _red_launched: bool = false
+var _was_inside: bool = true
 var _cine: Camera3D
 var _ash: CPUParticles3D
 
@@ -142,6 +143,7 @@ func on_death(victim: Soldier, killer: Soldier, weapon: String) -> void:
 			Events.hit_confirmed.emit(true)
 		if killer == player:
 			GameData.add_money(100)
+			Events.player_kill.emit(weapon, weapon == "TÜFEK" and player.last_head, player.sliding > 0.0)
 
 
 func _tick_respawns(delta: float) -> void:
@@ -301,13 +303,40 @@ func _tick_big(delta: float) -> void:
 		_doors_closed = true
 		for b: Bunker in arena.bunkers:
 			b.set_closed(true, DOOR_CLOSE_AT - 0.4)
+	_check_door_slide()
 	if host and big_timer <= 0.0:
 		Net.detonated()
 		detonate()
 
 
+## Kapı inerken kayarak içeri girdiyse: başarım.
+func _check_door_slide() -> void:
+	var inside: bool = arena.is_sheltered(player.global_position)
+	if inside and not _was_inside and player.sliding > 0.0 and arena.nearest_bunker(player.global_position).closing():
+		Events.player_door_slide.emit()
+		_door_moment()
+	_was_inside = inside
+
+
+## Kapının altından geçiş anı: kıvılcım, sarsıntı ve (tek oyuncuda) kısa ağır çekim.
+func _door_moment() -> void:
+	Events.shake.emit(0.25, 0.5)
+	Fx.impact(self, player.global_position + Vector3.UP * 0.9, Vector3.UP, Color(1.0, 0.7, 0.25))
+	if Net.active():
+		return
+	Engine.time_scale = 0.3
+	await get_tree().create_timer(0.75, true, false, true).timeout
+	Engine.time_scale = 1.0
+
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+
+
 func detonate() -> void:
 	danger = false
+	if player.alive and arena.is_sheltered(player.global_position):
+		Events.player_sheltered.emit()
 	Sfx.set_loop("siren", false)
 	Sfx.play("boom_big", 6.0)
 	Events.flash.emit(Color(1, 0.97, 0.9, 0.9), 1.4)
@@ -356,6 +385,7 @@ func finish() -> void:
 	frozen = true
 	var result: String = "draw" if score[0] == score[1] else ("win" if score[my_team] > score[1 - my_team] else "lose")
 	GameData.finish_match(result, player.kills, player.bombs_used, score[0], score[1], my_team)
+	Events.match_finished.emit(result, Net.map, Net.level, Net.active())
 	Events.banner.emit("MAÇ BİTTİ!", "%d - %d" % score, Color(1, 0.85, 0.3), 3.0)
 	Sfx.stop_loops()
 	await get_tree().create_timer(2.6).timeout

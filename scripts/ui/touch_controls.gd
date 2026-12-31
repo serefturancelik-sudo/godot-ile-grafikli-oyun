@@ -25,6 +25,10 @@ func _jump_pos() -> Vector2:
 	return size - Vector2(245, 120)
 
 
+func _slide_pos() -> Vector2:
+	return size - Vector2(250, 222)
+
+
 func _reload_pos() -> Vector2:
 	return size - Vector2(70, 320)
 
@@ -41,6 +45,8 @@ func _input(event: InputEvent) -> void:
 				player.touch_fire = true
 			elif p.distance_to(_jump_pos()) < 46:
 				player.touch_jump = true
+			elif p.distance_to(_slide_pos()) < 46:
+				player.touch_slide = true
 			elif p.distance_to(_reload_pos()) < 42:
 				player.reload()
 			elif p.x < size.x * 0.4 and p.y > size.y * 0.35 and _move_id < 0:
@@ -81,7 +87,7 @@ func _draw() -> void:
 	draw_arc(base, RADIUS, 0, TAU, 48, Color(1, 1, 1, 0.45), 3.0, true)
 	draw_circle(base + (_knob if _move_id >= 0 else Vector2.ZERO), 32, Color(1, 1, 1, 0.5))
 	var f: Font = UiKit.black()
-	for b: Array in [[_fire_pos(), 58.0, "ATEŞ", Color(0.85, 0.2, 0.15, 0.6)], [_jump_pos(), 40.0, "ZIPLA", Color(0, 0, 0, 0.4)], [_reload_pos(), 36.0, "DOLDUR", Color(0, 0, 0, 0.4)]]:
+	for b: Array in [[_fire_pos(), 58.0, "ATEŞ", Color(0.85, 0.2, 0.15, 0.6)], [_jump_pos(), 40.0, "ZIPLA", Color(0, 0, 0, 0.4)], [_slide_pos(), 40.0, "KAY", Color(0.1, 0.45, 0.6, 0.5)], [_reload_pos(), 36.0, "DOLDUR", Color(0, 0, 0, 0.4)]]:
 		draw_circle(b[0], b[1], b[3])
 		draw_arc(b[0], b[1], 0, TAU, 40, Color(1, 1, 1, 0.6), 3.0, true)
 		var fs: int = 24 if b[1] > 50.0 else 15

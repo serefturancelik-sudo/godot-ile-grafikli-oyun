@@ -71,6 +71,10 @@ func think(delta: float) -> void:
 				_turn_to(game.arena.nearest_bunker(global_position).position * 0.4, delta)
 			else:
 				_follow(delta, 1.12)
+				# Kapı inerken yakındaysa son anda altından kay
+				var b: Bunker = game.arena.nearest_bunker(global_position)
+				if b.closing() and b.door_distance(global_position) < 5.0:
+					start_slide(b.inward(global_position))
 		State.EVADE:
 			_follow(delta, 1.15)
 		_:

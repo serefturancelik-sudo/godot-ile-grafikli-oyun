@@ -14,7 +14,15 @@ static var _cache: Dictionary = {}
 var pose: Pose = Pose.IDLE
 var move_speed: float = 0.0
 var aim_pitch: float = 0.0
-var crouch: float = 0.0
+## Hareket durumu; asker her fizik adımında yazar.
+var sliding: bool = false
+var airborne: bool = false
+var reloading: bool = false
+var _low: float = 0.0
+var _air: float = 0.0
+var _load: float = 0.0
+var _swap: float = 0.0
+var _land: float = 0.0
 var muzzle: Marker3D
 var torso: Node3D
 var head: Node3D
@@ -58,6 +66,7 @@ func build(look: Dictionary) -> SoldierModel:
 
 
 func hold(item: String) -> void:
+	_swap = 1.0  # yeni silah aşağıdan yukarı kalkar
 	for k: String in held:
 		held[k].visible = k == item
 	pose = {"rifle": Pose.AIM, "launcher": Pose.SHOULDER, "radio": Pose.RADIO}.get(item, Pose.IDLE)
@@ -87,17 +96,32 @@ func _process(delta: float) -> void:
 	_recoil = move_toward(_recoil, 0.0, delta * 9.0)
 	if _dead:
 		return
+	_low = lerpf(_low, float(sliding), 1.0 - exp(-delta * 18.0))
+	if _air > 0.5 and not airborne:
+		_land = 1.0  # yere iniş: dizler bükülür
+	_air = lerpf(_air, float(airborne), 1.0 - exp(-delta * 14.0))
+	_load = lerpf(_load, float(reloading), 1.0 - exp(-delta * 12.0))
+	_swap = move_toward(_swap, 0.0, delta * 4.0)
+	_land = move_toward(_land, 0.0, delta * 5.0)
+	var sink: float = sin(_land * PI) * 0.14
 	_phase += delta * move_speed * 1.75
 	var swing: float = sin(_phase) * clampf(move_speed / 5.0, 0.0, 1.0)
 	var k: float = 1.0 - exp(-delta * 16.0)
-	leg_l.rotation.x = swing * 0.95 + crouch * 0.9
-	leg_r.rotation.x = -swing * 0.95 - crouch * 0.6
+	leg_l.rotation.x = lerpf(swing * 0.95 + _air * 0.75 + sink * 3.0, 1.52, _low)
+	leg_r.rotation.x = lerpf(-swing * 0.95 - _air * 0.35 - sink * 2.0, 1.15 + sin(_time * 26.0) * 0.03, _low)
+	leg_l.position.y = lerpf(HIP - sink, 0.24, _low)
+	leg_r.position.y = leg_l.position.y
+	var lean: float = _low * 0.85  # kayarken gövde arkaya yatar
 	var breathe: float = sin(_time * 2.0) * 0.012
-	torso.position.y = HIP + breathe + absf(cos(_phase)) * 0.05 * clampf(move_speed / 5.0, 0.0, 1.0) - crouch * 0.3
-	torso.rotation.x = lerpf(torso.rotation.x, -0.035 * move_speed * 0.5 if pose == Pose.IDLE else -0.05, k)
+	torso.position.y = HIP + breathe + absf(cos(_phase)) * 0.05 * clampf(move_speed / 5.0, 0.0, 1.0)
+	torso.position.y = lerpf(torso.position.y - sink, 0.2, _low)
+	torso.rotation.z = lerpf(torso.rotation.z, 0.16 * _low, k)
+	torso.rotation.x = lean if _low > 0.05 else lerpf(torso.rotation.x, -0.035 * move_speed * 0.5 if pose == Pose.IDLE else -0.05, k)
 	var l: Vector3 = Vector3(-swing * 0.9, 0, -0.04)
 	var r: Vector3 = Vector3(swing * 0.9, 0, 0.04)
-	var up: float = PI / 2 + aim_pitch
+	# Silah her duruşta nişangâha bakar; doldururken ve silah değişirken aşağı iner
+	var dip: float = _load * 0.55 + sin(_swap * PI * 0.5) * 0.9
+	var up: float = PI / 2 + aim_pitch - lean - dip
 	match pose:
 		Pose.AIM:
 			l = Vector3(up - 0.05, -0.8, 0)
@@ -117,11 +141,13 @@ func _process(delta: float) -> void:
 			position.y = absf(sin(_time * 5.0)) * 0.16
 		Pose.FLAG:
 			r = Vector3(0.5, 0, 2.2 + sin(_time * 2.5) * 0.12)
+	if _load > 0.05 and pose == Pose.AIM:  # sol el şarjörü çekip takar
+		l += Vector3(sin(_time * 9.0) * 0.45, 0.25, 0) * _load
 	arm_l.rotation = arm_l.rotation.lerp(l, k)
 	arm_r.rotation = arm_r.rotation.lerp(r, k)
-	_aim.rotation.x = aim_pitch + _recoil * 0.07
+	_aim.rotation.x = aim_pitch + _recoil * 0.07 - lean - dip
 	_aim.position.z = _recoil * 0.09
-	head.rotation.x = clampf(aim_pitch * 0.6, -0.5, 0.5)
+	head.rotation.x = clampf(aim_pitch * 0.6, -0.5, 0.5) - lean * 0.8
 	if pose == Pose.IDLE or pose >= Pose.WAVE:
 		head.rotation.y = sin(_time * 0.7) * 0.16
 

@@ -2,7 +2,7 @@ extends Node
 ## Ses yöneticisi. Oynatıcıları havuzda tutar, her atışta yeni düğüm yaratmaz (Object Pool).
 
 const NAMES: Array[String] = ["shot", "rocket", "boom_small", "boom_medium", "boom_big", "siren", "click", "buy", "deny",
-	"hit", "hurt", "geiger", "jet", "launch", "door", "music_menu", "music_battle", "music_victory"]
+	"hit", "hurt", "geiger", "jet", "launch", "door", "slide", "achieve", "music_menu", "music_battle", "music_victory"]
 const LOOPED: Array[String] = ["siren", "geiger", "music_menu", "music_battle", "music_victory"]
 
 var _streams: Dictionary = {}

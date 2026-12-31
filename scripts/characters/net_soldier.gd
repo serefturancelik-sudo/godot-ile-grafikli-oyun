@@ -22,12 +22,14 @@ func respawn() -> void:
 	_yaw = rotation.y
 
 
-func receive(pos: Vector3, p_yaw: float, p_pitch: float, p_slot: int) -> void:
+func receive(pos: Vector3, p_yaw: float, p_pitch: float, p_slot: int, p_slide: bool = false) -> void:
 	_a = global_position if global_position.distance_to(pos) < 6.0 else pos
 	_b = pos
 	_k = 0.0
 	_yaw = p_yaw
 	pitch = p_pitch
+	_set_low(p_slide)
+	sliding = 0.1 if p_slide else 0.0
 	if slot != p_slot:
 		slot = p_slot
 		model.hold(SLOT_ITEM[slot])
@@ -68,4 +70,4 @@ func _physics_process(delta: float) -> void:
 func sync(pos: Vector3, p_yaw: float, p_pitch: float, p_hp: float, flags: int, p_lives: int, p_kills: int) -> void:
 	super.sync(pos, p_yaw, p_pitch, p_hp, flags, p_lives, p_kills)
 	if alive and flags & 1:
-		receive(pos, p_yaw, p_pitch, flags >> 1)
+		receive(pos, p_yaw, p_pitch, flags >> 1 & 3, flags & 8)

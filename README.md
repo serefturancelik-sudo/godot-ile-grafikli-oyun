@@ -7,6 +7,7 @@ Godot 4.5 ile yapılmış 3B, üçüncü şahıs takım savaşı. Yapımcı: Çi
 Tek başına botlara karşı ya da oda koduyla en fazla 8 arkadaş birlikte. 3 harita, 3 bot zorluğu.
 Takımınla 5 dakikada rakipten çok eleme yap. Kazandığın parayla üç farklı nükleer bomba al.
 Büyük bomba fırlatılınca siren çalar: 25 saniyen var, **sığınağa gir** yoksa elenirsin.
+Son 3 saniyede kepenk iner; ayakta geçemezsen altından **kayarak** gir. 16 başarım var, her biri para kazandırır.
 
 ## Çalıştırma
 
@@ -24,6 +25,7 @@ Büyük bomba fırlatılınca siren çalar: 25 saniyen var, **sığınağa gir**
 | Sağ tık | Yakınlaş | 4 | Büyük nükleer (silo) |
 | Shift / Boşluk | Koş / Zıpla | R | Şarjör doldur |
 | B | Mağaza | Esc | Duraklat / Menü |
+| C (bilgisayar sürümünde Ctrl de olur) | Kay | | |
 
 Telefonda dokunmatik düğmelerle oynanır.
 
@@ -31,14 +33,14 @@ Telefonda dokunmatik düğmelerle oynanır.
 
 ```
 scripts/
-  autoload/    Events (olay yolu), GameData (kayıt), Sfx (ses havuzu), Net (çok oyunculu)
+  autoload/    Events (olay yolu), GameData (kayıt), Sfx (ses havuzu), Net (çok oyunculu), Achievements (başarımlar)
   core/        MeshKit (kodla 3B model), Mats (malzeme), BombType (veri), BombModels
-  characters/  Soldier -> Player, Bot -> NetSoldier        SoldierModel (animasyon)
+  characters/  Soldier -> Player, Bot -> NetSoldier        SoldierModel (animasyon), MouseLook (fare)
   weapons/     Rocket, AirStrike, TargetMarker
   world/       Arena, MapDef (harita tarifleri), Building, Bunker, Silo, NavGrid (A*), Mood (hava)
   fx/          MushroomCloud, Fx
   match/       MatchManager (kurallar)
-  ui/          MainMenu, Shop, Hud, Minimap, TouchControls, VictoryScreen
+  ui/          MainMenu, Shop, Hud, Minimap, TouchControls, VictoryScreen, AchievementCard, AchievementIcon
 resources/     Bomba ayarları (.tres): fiyat, hasar, yarıçap
 shaders/       Mantar bulutu, şok dalgası, gökyüzü, zemin, çim, bayrak
 site/          Tanıtım sayfası (HTML)
@@ -54,7 +56,7 @@ tests/         Otomatik testler
 | Kalıtım ve çok biçimlilik | `Soldier` → `Player`, `Bot` | Can, ateş ve ölüm tek yerde; yalnızca `think()` farklı |
 | Sonlu durum makinesi | `bot.gd` | ADVANCE, ATTACK, EVADE, SHELTER durumları |
 | A* yol bulma | `nav_grid.gd` | Botlar binaların etrafından dolaşır; yıkılan siper yolu açar |
-| Observer | `events.gd` | Oyun mantığı arayüzü tanımaz |
+| Observer | `events.gd` | Oyun mantığı arayüzü tanımaz; başarımlar (`achievements.gd`) yalnızca olayları dinler |
 | Factory + önbellek | `props.gd`, `bomb_models.gd` | Aynı model bir kez üretilir |
 | Builder | `mesh_kit.gd` | Modeller parça parça kurulur, malzeme başına tek yüzeyde birleşir |
 | Flyweight | `mats.gd` | Malzemeler paylaşılır |
@@ -80,5 +82,7 @@ godot --headless --path . --fixed-fps 60 res://tests/test_rules.tscn -- match   
 godot --headless --path . --fixed-fps 60 res://tests/test_rules.tscn -- touch   # telefon denetimleri
 godot --headless --path . --fixed-fps 144 res://tests/test_rules.tscn -- camera # kamera akıcılığı
 godot --headless --path . --fixed-fps 60 res://tests/test_rules.tscn -- maps    # haritalarda yollar açık mı
+godot --headless --path . --fixed-fps 60 res://tests/test_rules.tscn -- slide   # kayma ve kapanan kapı
+godot --headless --path . --fixed-fps 60 res://tests/test_rules.tscn -- achieve # başarımlar ve fare süzgeci
 tests/ag_testi.sh                                                               # iki ayrı oyun aynı odada
 ```

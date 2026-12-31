@@ -18,6 +18,8 @@ var xp: int = 0
 var inventory: Dictionary = {"small": 3, "medium": 1, "big": 0}
 var scores: Array = []
 var stats: Dictionary = {"matches": 0, "wins": 0, "kills": 0, "bombs": 0}
+## Başarım ilerlemesi: id -> sayı
+var achievements: Dictionary = {}
 var settings: Dictionary = {"music": 0.6, "sfx": 0.8, "sensitivity": 1.0, "quality": 2, "map": 0, "difficulty": 1}
 ## Biten maçın özeti; zafer ekranı bunu okur.
 var last_match: Dictionary = {}
@@ -119,7 +121,7 @@ func save_game() -> void:
 	var f: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify({"name": player_name, "money": money, "xp": xp, "inventory": inventory,
-			"scores": scores, "stats": stats, "settings": settings}))
+			"scores": scores, "stats": stats, "settings": settings, "achievements": achievements}))
 
 
 func load_game() -> void:
@@ -139,6 +141,7 @@ func load_game() -> void:
 	stats.merge(data.get("stats", {}), true)
 	settings.merge(data.get("settings", {}), true)
 	scores = data.get("scores", [])
+	achievements = data.get("achievements", {})
 
 
 func money_text(amount: int) -> String:

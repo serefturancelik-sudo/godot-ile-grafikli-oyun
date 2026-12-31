@@ -1,14 +1,21 @@
 class_name Bunker
 extends Node3D
-## Sığınak: büyük bombadan tek kurtuluş. Kapısı patlamadan hemen önce kapanır. Kapı -Z yönündedir.
+## Sığınak: büyük bombadan tek kurtuluş. Patlamadan hemen önce çelik kepenk yukarıdan iner;
+## son anda ancak kayarak altından geçilir. Kapı -Z yönündedir.
 
 const W: float = 15.0
 const D: float = 12.0
 const H: float = 4.6
 const DOOR_W: float = 5.0
 const DOOR_H: float = 3.5
+const PLATES: int = 3
+const PLATE_H: float = DOOR_H / PLATES
 
 var closed: bool = false
+## Kepengin altındaki açıklık (m).
+var gap: float = DOOR_H
+var _gap_speed: float = 0.0
+var _box: BoxShape3D
 var _doors: Array[MeshInstance3D] = []
 var _door_shape: CollisionShape3D
 var _alarm: OmniLight3D
@@ -68,28 +75,26 @@ func _ready() -> void:
 	sign_label.rotation.y = PI
 	add_child(sign_label)
 
-	for s: float in [-1.0, 1.0]:
+	for i: int in PLATES:
 		var dk: MeshKit = MeshKit.new()
 		var dc: Color = Color(0.40, 0.42, 0.39)
-		dk.box("metal", Vector3.ZERO, Vector3(DOOR_W / 2, DOOR_H, 0.22), dc, 0.03)
-		for y: float in [-1.2, 0.0, 1.2]:
-			dk.box("metal", Vector3(0, y, 0), Vector3(DOOR_W / 2, 0.2, 0.32), dc * 1.15, 0.03)
-			for i: int in 5:
-				dk.sphere("metal", Vector3(-1.0 + i * 0.5, y, -0.17), 0.05, dc * 1.35, 1.0, 6)
-		dk.box("metal", Vector3(-s * 0.85, 0, -0.22), Vector3(0.28, 0.6, 0.16), dc * 0.7, 0.04)
-		var door: MeshInstance3D = dk.node()
-		door.position = Vector3(s * (DOOR_W * 0.75 - 0.35), DOOR_H / 2, -D / 2 + 0.95)
-		add_child(door)
-		_doors.append(door)
+		dk.box("metal", Vector3.ZERO, Vector3(DOOR_W + 0.3, PLATE_H + 0.04, 0.12), dc, 0.03)
+		for y: float in [-0.38, 0.38]:
+			dk.box("metal", Vector3(0, y, 0), Vector3(DOOR_W + 0.3, 0.14, 0.17), dc * 1.15, 0.02)
+			for j: int in 9:
+				dk.sphere("metal", Vector3(-2.2 + j * 0.55, y, -0.09), 0.045, dc * 1.35, 1.0, 6)
+		if i == 0:  # en alttaki levhanın ağzı tehlike şeritli
+			dk.box("hazard", Vector3(0, -PLATE_H / 2 + 0.1, -0.02), Vector3(DOOR_W + 0.3, 0.2, 0.18), Color.WHITE)
+		var plate: MeshInstance3D = dk.node()
+		add_child(plate)
+		_doors.append(plate)
 	var body: StaticBody3D = StaticBody3D.new()
 	_door_shape = CollisionShape3D.new()
-	var bs: BoxShape3D = BoxShape3D.new()
-	bs.size = Vector3(DOOR_W, DOOR_H, 0.5)
-	_door_shape.shape = bs
-	_door_shape.position = Vector3(0, DOOR_H / 2, -D / 2 + 0.95)
-	_door_shape.disabled = true
+	_box = BoxShape3D.new()
+	_door_shape.shape = _box
 	body.add_child(_door_shape)
 	add_child(body)
+	_place_door()
 
 	var lamp: OmniLight3D = OmniLight3D.new()
 	lamp.position = Vector3(0, 3.6, 0)
@@ -124,16 +129,54 @@ func set_alarm(on: bool) -> void:
 
 func set_closed(value: bool, seconds: float = 2.0) -> void:
 	closed = value
+	_gap_speed = (-1.0 if value else 1.0) * DOOR_H / seconds
 	Sfx.play_at("door", global_position + Vector3.UP, 4.0)
-	var t: Tween = create_tween().set_parallel()
-	for i: int in 2:
-		var s: float = -1.0 if i == 0 else 1.0
-		var open_x: float = DOOR_W * 0.75 - 0.35
-		t.tween_property(_doors[i], "position:x", s * (DOOR_W / 4 if value else open_x), seconds).set_trans(Tween.TRANS_SINE)
-	if value:
-		t.chain().tween_callback(func() -> void: _door_shape.disabled = false)
-	else:
-		_door_shape.disabled = true
+
+
+## Kepenk iniyor ve altından hâlâ geçilebilir mi?
+func closing() -> bool:
+	return closed and gap > 0.0
+
+
+func door_distance(world_pos: Vector3) -> float:
+	var p: Vector3 = to_local(world_pos)
+	return Vector2(maxf(0.0, absf(p.x) - DOOR_W / 2 + 0.5), p.z + D / 2).length()
+
+
+## Dışarıdaki noktadan kapının içine doğru yön.
+func inward(world_pos: Vector3) -> Vector3:
+	return (to_global(Vector3(0, 0, -D / 2 + 4.0)) - world_pos) * Vector3(1, 0, 1)
+
+
+## Levhalar yukarıda üst üste durur, inerken en alttaki önden iner.
+func _place_door() -> void:
+	for i: int in PLATES:
+		_doors[i].position = Vector3(0, minf(gap + PLATE_H * (i + 0.5), DOOR_H + PLATE_H / 2 - 0.1), -D / 2 + 0.95 + i * 0.14)
+	_door_shape.disabled = gap >= DOOR_H - 0.05
+	_box.size = Vector3(DOOR_W + 0.2, maxf(0.1, DOOR_H - gap), 0.4)
+	_door_shape.position = Vector3(0, gap + _box.size.y / 2, -D / 2 + 1.05)
+
+
+func _physics_process(delta: float) -> void:
+	if _gap_speed == 0.0:
+		return
+	gap = clampf(gap + _gap_speed * delta, 0.0, DOOR_H)
+	if _gap_speed < 0.0:
+		_clear_doorway(delta)
+	if gap <= 0.0 or gap >= DOOR_H:
+		_gap_speed = 0.0
+	_place_door()
+
+
+## Kepengin altında kalan kimseyi ezmez, içeri iter.
+func _clear_doorway(delta: float) -> void:
+	for n: Node in get_tree().get_nodes_in_group("soldiers"):
+		var s: Soldier = n
+		var p: Vector3 = to_local(s.global_position)
+		var tall: float = Soldier.SLIDE_HEIGHT if s.sliding > 0.0 else Soldier.STAND_HEIGHT
+		if s.alive and absf(p.x) < DOOR_W / 2 and absf(p.z + D / 2 - 1.05) < 0.7 and gap < tall + 0.1:
+			var into: float = 1.0 if p.z > -D / 2 + 0.75 else -1.0
+			s.global_position += global_basis.z * into * delta * 9.0
 
 
 func _process(delta: float) -> void:

@@ -1,6 +1,6 @@
 extends Node
 ## Otomatik testler (ekransız çalışır):
-## godot --headless --path . --fixed-fps 60 res://tests/test_rules.tscn -- [rules|play|match|touch|camera|maps|level|host|client]
+## godot --headless --path . --fixed-fps 60 res://tests/test_rules.tscn -- [rules|play|match|touch|camera|slide|achieve|maps|level|host|client]
 ## host ve client aynı anda iki ayrı işlemde açılır; bkz. tests/ag_testi.sh
 
 var passed: int = 0
@@ -17,6 +17,7 @@ func check(ok: bool, what: String) -> void:
 
 func _ready() -> void:
 	GameData.persist = false
+	Achievements.active = false
 	get_tree().current_scene = null
 	run.call_deferred()
 
@@ -30,6 +31,8 @@ func run() -> void:
 		"match": await test_match()
 		"touch": await test_touch()
 		"camera": await test_camera()
+		"slide": await test_slide()
+		"achieve": await test_achieve()
 		"maps": await test_maps()
 		"level": await test_level(int(a[1]), int(a[2]))
 		"host": await test_host()
@@ -247,6 +250,97 @@ func test_touch() -> void:
 	Input.parse_input_event(d)
 	await wait(0.1)
 	check(pl.yaw < yaw0 - 0.1 and pl.touch_move == Vector2.ZERO and not pl.touch_fire, "kaydırınca bakış döner, bırakınca durur")
+
+
+## Kayma: hareket, inen kepengin altından geçiş ve başarımı.
+func test_slide() -> void:
+	Achievements.active = true
+	GameData.achievements = {}
+	GameData.money = 0
+	GameData.inventory = {"small": 0, "medium": 0, "big": 1}
+	var g: MatchManager = await open_match()
+	g._red_launched = true
+	var pl: Player = g.player
+	for s: Soldier in g.soldiers:
+		if s != pl:
+			s.set_physics_process(false)
+			s._protect = 1e9
+	pl._protect = 1e9
+	pl.global_position = Vector3(0, 0.1, 50)
+	pl.yaw = 0.0
+	await wait(0.4)
+	var z0: float = pl.global_position.z
+	key(KEY_C, true)
+	key(KEY_C, false)
+	await wait(0.35)
+	check(pl.sliding > 0.0 and pl.model.sliding and pl.model._low > 0.9 and (pl._shape.shape as CapsuleShape3D).height < 1.0, "C ile yere yatıp kayar")
+	await wait(0.8)
+	check(pl.sliding <= 0.0 and not pl.model.sliding and z0 - pl.global_position.z > 5.0, "kayma biter, ayağa kalkar (%.1f m)" % (z0 - pl.global_position.z))
+	var b: Bunker = g.arena.bunkers[0]
+	var start: Vector3 = b.to_global(Vector3(0, 0.1, -Bunker.D / 2 - 3.0))
+	var dir: Vector3 = b.global_basis.z
+	b.set_closed(true, 2.6)
+	await until(func() -> bool: return b.gap < 1.7, 3.0)
+	pl.global_position = start
+	pl.yaw = atan2(-dir.x, -dir.z)
+	key(KEY_W, true)
+	await wait(0.45)
+	check(not b.contains(pl.global_position), "kapı yarı kapalıyken ayakta girilemez")
+	key(KEY_W, false)
+	b.set_closed(false, 0.1)
+	await wait(0.4)
+	pl.global_position = start
+	g.danger = true
+	g.big_timer = MatchManager.DOOR_CLOSE_AT + 0.05
+	g._was_inside = false
+	await until(func() -> bool: return b.closing() and b.gap < 1.8, 4.0)
+	check(b.gap > 1.0, "kapı aşağı iner (%.2f m açık)" % b.gap)
+	key(KEY_C, true)
+	key(KEY_C, false)
+	await until(func() -> bool: return Achievements.unlocked("son_saniye"), 2.0)
+	check(b.contains(pl.global_position) and Achievements.unlocked("son_saniye"), "kapanan kapının altından kayarak girer, SON SANİYE başarımı açılır")
+	g.danger = false  # gerçek bomba yok, patlama beklenmesin
+	await wait(1.6)
+	check(b.gap == 0.0 and pl.sliding <= 0.0 and Engine.time_scale == 1.0 and GameData.money >= 2000, "kapı kapanır, ağır çekim biter, ödül gelir")
+
+
+## Başarım kuralları, kart kuyruğu ve fare süzgeci.
+func test_achieve() -> void:
+	Achievements.active = true
+	GameData.achievements = {}
+	GameData.money = 0
+	GameData.stats["maps"] = 0
+	var ids: Dictionary = {}
+	for a: Dictionary in Achievements.LIST:
+		ids[a["id"]] = true
+		check(ResourceLoader.exists("res://assets/ui/%s.svg" % a["icon"]) and a["goal"] > 0, "%s tanımı geçerli" % a["title"])
+	check(ids.size() == Achievements.LIST.size(), "başarım kimlikleri benzersiz")
+	Events.player_kill.emit("TÜFEK", true, false)
+	check(Achievements.unlocked("ilk") and GameData.money == 200 and Achievements.progress("kafa") == 1, "ilk eleme başarımı ve ödülü")
+	Events.player_died.emit()
+	for i: int in 4:
+		Events.player_kill.emit("TÜFEK", false, false)
+	check(not Achievements.unlocked("seri"), "ölünce seri sıfırlanır")
+	Events.player_kill.emit("TÜFEK", false, true)
+	check(Achievements.unlocked("seri") and Achievements.unlocked("kayan") and GameData.money == 1900, "5'li seri ve kayarak eleme; ödül bir kez verilir")
+	for i: int in 3:
+		Events.match_finished.emit("win", i, 2, false)
+	check(Achievements.unlocked("gezgin") and Achievements.unlocked("zor") and not Achievements.unlocked("dost") and Achievements.progress("efsane") == 3, "maç sonu başarımları")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var cards: Callable = func() -> int: return Achievements.get_children().filter(func(n: Node) -> bool: return n is AchievementCard and not n.is_queued_for_deletion()).size()
+	check(cards.call() == 1 and Achievements._queue.size() >= 3, "kartlar üst üste binmez, sırayla oynar")
+	check(await until(func() -> bool: return Achievements._queue.is_empty() and cards.call() == 0, 60.0), "bütün kartlar oynayıp kapanır")
+	var m: MouseLook = MouseLook.new()
+	m.web = true
+	check(m.waiting() and not m.update(0.016, true) and not m.waiting(), "tıklayınca bakış açılır")
+	m.is_spike(8.0)
+	check(m.is_spike(640.0) and not m.is_spike(9.0), "tarayıcının dev fare sıçraması süzülür")
+	var fast: bool = true
+	for v: float in [15.0, 40.0, 80.0, 140.0, 200.0]:
+		fast = fast and not m.is_spike(v)
+	check(fast, "gerçek hızlı dönüş engellenmez")
+	check(m.update(0.016, false) and m.waiting(), "Esc ile kilit kaybı fark edilir")
 
 
 ## Yürürken kamera akıcı mı? 144 Hz ekran gibi çalıştır: --fixed-fps 144

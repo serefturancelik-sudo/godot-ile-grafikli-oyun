@@ -13,7 +13,7 @@ signal closed(reason: String)
 
 enum Mode { SOLO, HOST, CLIENT }
 
-const VERSION: int = 1
+const VERSION: int = 2
 const MAX_PLAYERS: int = 8
 const TEAM_SIZE: int = 6
 const SITE: String = "https://serefturancelik-sudo.github.io/godot-ile-grafikli-oyun/oyna/?oda="
@@ -452,14 +452,14 @@ func _physics_process(_delta: float) -> void:
 		_snapshot.rpc(pack())
 	else:
 		var p: Player = game.player
-		_move.rpc_id(1, p.lives, p.global_position, p.yaw, p.pitch, p.slot)
+		_move.rpc_id(1, p.lives, p.global_position, p.yaw, p.pitch, p.slot + int(p.sliding > 0.0) * 4)
 
 
 func pack() -> PackedFloat32Array:
 	var d: PackedFloat32Array = PackedFloat32Array([game.time_left, game.score[0], game.score[1], game.big_timer, float(game.danger)])
 	for s: Soldier in game.soldiers:
 		var p: Vector3 = s.global_position
-		d.append_array([p.x, p.y, p.z, s.yaw if s is Player else s.rotation.y, s.pitch, s.hp, float(int(s.alive) + s.slot * 2), s.lives, s.kills])
+		d.append_array([p.x, p.y, p.z, s.yaw if s is Player else s.rotation.y, s.pitch, s.hp, float(int(s.alive) + s.slot * 2 + int(s.sliding > 0.0) * 8), s.lives, s.kills])
 	return d
 
 
@@ -481,7 +481,7 @@ func _move(lives: int, pos: Vector3, yaw: float, pitch: float, slot: int) -> voi
 	var s: NetSoldier = _sender()
 	if s and s.alive and s.lives == lives and pos.is_finite() and is_finite(yaw) and is_finite(pitch):
 		pos = pos.clamp(Vector3(-Arena.HALF_X, 0, -Arena.HALF_Z), Vector3(Arena.HALF_X, 20, Arena.HALF_Z))
-		s.receive(pos, yaw, clampf(pitch, -1.2, 1.2), clampi(slot, 0, 3))
+		s.receive(pos, yaw, clampf(pitch, -1.2, 1.2), slot & 3, slot & 4)
 
 
 ## İsteği yollayan oyuncunun askeri.

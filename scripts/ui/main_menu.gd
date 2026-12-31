@@ -9,6 +9,7 @@ static var _link_used: bool = false
 var _ui: Control
 var _left: VBoxContainer
 var _popup: Control
+var _last_title: String = ""
 var _cam: Camera3D
 var _time: float = 0.0
 
@@ -146,6 +147,12 @@ func _make_ui() -> void:
 	logo.offset_right = 270
 	logo.offset_top = 14
 	logo.offset_bottom = 314
+	logo.pivot_offset = Vector2(255, 150)
+	UiKit.pop(logo)
+	var beat: Tween = logo.create_tween().set_loops()  # logo hafifçe nefes alır
+	beat.tween_interval(0.4)
+	beat.tween_property(logo, "scale", Vector2.ONE * 1.025, 1.5).set_trans(Tween.TRANS_SINE)
+	beat.tween_property(logo, "scale", Vector2.ONE, 1.5).set_trans(Tween.TRANS_SINE)
 	_left = VBoxContainer.new()
 	_left.add_theme_constant_override("separation", 11)
 	_ui.add_child(_left)
@@ -154,13 +161,15 @@ func _make_ui() -> void:
 	_left.offset_left = 26
 	_left.offset_top = 40
 	var items: Array = [["OYNA", UiKit.GREEN, 46, "play", 92, _open_play], ["BOMBA MAĞAZASI", UiKit.ORANGE, 26, "cart", 56, _open_shop], ["ENVANTER", UiKit.BLUE, 26, "bag", 56, _open_inventory],
-		["LİDERLİK", UiKit.GOLD, 26, "trophy", 56, _open_scores], ["AYARLAR", UiKit.SLATE, 26, "gear", 56, _open_settings]]
+		["LİDERLİK", UiKit.GOLD, 26, "trophy", 56, _open_scores], ["BAŞARIMLAR", Color(0.55, 0.32, 0.85), 26, "star", 56, _open_achievements], ["AYARLAR", UiKit.SLATE, 26, "gear", 56, _open_settings]]
 	for it: Array in items:
 		var b: Button = UiKit.button(it[0], it[1], it[2], it[3], Vector2(282, it[4]))
 		b.pressed.connect(it[5])
 		_left.add_child(b)
+		b.modulate.a = 0.0
+		_slide_in(b, _left.get_child_count() * 0.06)
 	(_left.get_child(0) as Button).grab_focus()
-	var credit: Label = UiKit.label("Yapımcı: Çipil Games   ·   Sürüm 3.0", 18, Color.WHITE, 6)
+	var credit: Label = UiKit.label("Yapımcı: Çipil Games   ·   Sürüm 3.1", 18, Color.WHITE, 6)
 	_ui.add_child(credit)
 	credit.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	credit.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -442,10 +451,13 @@ func _open_shop() -> void:
 		s.queue_free()
 		_popup = null)
 	_popup = s
+	UiKit.fade_in(s)
 
 
 ## Ortada başlıklı pencere açar, içine doldurulacak kutuyu döndürür.
 func _window(title: String, col: Color) -> VBoxContainer:
+	var same: bool = title == _last_title and is_instance_valid(_popup)  # oda listesi yenilenince baştan açılmasın
+	_last_title = title
 	_close()
 	var shade: ColorRect = ColorRect.new()
 	shade.color = Color(0.04, 0.02, 0.02, 0.6)
@@ -461,6 +473,9 @@ func _window(title: String, col: Color) -> VBoxContainer:
 	p.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	p.grow_vertical = Control.GROW_DIRECTION_BOTH
+	if not same:
+		UiKit.fade_in(shade)
+		UiKit.pop(p)
 	var v: VBoxContainer = VBoxContainer.new()
 	v.add_theme_constant_override("separation", 13)
 	p.add_child(v)
@@ -498,6 +513,71 @@ func _back() -> void:
 	if Net.active():
 		Net.leave()
 	_close()
+
+
+func _open_achievements() -> void:
+	var v: VBoxContainer = _window("BAŞARIMLAR  %d / %d" % [Achievements.unlocked_count(), Achievements.LIST.size()], Color(0.55, 0.32, 0.85))
+	var sc: ScrollContainer = ScrollContainer.new()
+	sc.custom_minimum_size = Vector2(960, 510)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for side: String in ["h_separation", "v_separation"]:
+		grid.add_theme_constant_override(side, 12)
+	sc.add_child(grid)
+	# Kazanılanlar önce gelir
+	var list: Array[Dictionary] = Achievements.LIST.filter(func(a: Dictionary) -> bool: return Achievements.unlocked(a["id"]))
+	list.append_array(Achievements.LIST.filter(func(a: Dictionary) -> bool: return not Achievements.unlocked(a["id"])))
+	for i: int in list.size():
+		var c: Control = _achievement_row(list[i])
+		grid.add_child(c)
+		UiKit.pop(c, 0.05 * mini(i, 8))
+
+
+func _achievement_row(a: Dictionary) -> Control:
+	var got: bool = Achievements.unlocked(a["id"])
+	var col: Color = a["color"]
+	var p: PanelContainer = PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiKit.panel_style(col.darkened(0.72) if got else Color(0.17, 0.17, 0.19), 12, col if got else Color(1, 1, 1, 0.12), 3))
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.mouse_filter = Control.MOUSE_FILTER_PASS
+	var r: HBoxContainer = HBoxContainer.new()
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.add_theme_constant_override("separation", 18)
+	p.add_child(r)
+	var medal: AchievementIcon = AchievementIcon.new().setup(a, 74, not got)
+	medal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	r.add_child(medal)
+	var c: VBoxContainer = VBoxContainer.new()
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c.add_theme_constant_override("separation", 1)
+	r.add_child(c)
+	c.add_child(UiKit.label(a["title"], 23, Color.WHITE if got else Color(0.75, 0.75, 0.77), 4, true))
+	c.add_child(UiKit.label(a["text"], 17, Color(0.86, 0.86, 0.88)))
+	var bar: ProgressBar = UiKit.bar(col.darkened(0.15), Vector2(0, 24))
+	bar.max_value = a["goal"]
+	bar.step = 0.01
+	c.add_child(bar)
+	bar.create_tween().tween_property(bar, "value", float(Achievements.progress(a["id"])), 0.7).set_delay(0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var l: Label = UiKit.label("KAZANILDI  ·  +%d $" % a["cash"] if got else "%d / %d   ·   Ödül %d $" % [Achievements.progress(a["id"]), a["goal"], a["cash"]], 15, Color.WHITE, 4)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	bar.add_child(l)
+	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return p
+
+
+## Menü düğmesi sırası gelince soldan kayarak girer.
+func _slide_in(b: Control, delay: float) -> void:
+	await get_tree().process_frame
+	var x: float = b.position.x
+	b.position.x = x - 320
+	var t: Tween = b.create_tween().set_parallel()
+	t.tween_property(b, "position:x", x, 0.4).set_delay(delay).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_property(b, "modulate:a", 1.0, 0.2).set_delay(delay)
 
 
 func _open_inventory() -> void:

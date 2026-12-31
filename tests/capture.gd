@@ -59,6 +59,58 @@ func run(what: String) -> void:
 			await open("victory")
 			await wait(2.0)
 			await snap("zafer")
+		"yeni":
+			for a: String in ["ilk", "son_saniye", "kafa", "seri", "silo"]:
+				GameData.achievements[a] = 99
+			GameData.achievements["avci"] = 37
+			var m: MainMenu = await open("main_menu")
+			await wait(1.6)
+			await snap("menu")
+			m._open_achievements()
+			await wait(1.6)
+			await snap("basarimlar")
+			GameData.achievements = {}
+			var g: MatchManager = await open("match")
+			await wait(1.0)
+			g._red_launched = true
+			var pl: Player = g.player
+			pl._protect = 999.0
+			pl.global_position = Vector3(0, 0.1, 50)
+			pl.yaw = 0.0
+			await wait(0.3)
+			pl.touch_slide = true
+			await wait(0.35)
+			await snap("kay_arka")
+			g._cine.make_current()
+			g._cine.look_at_from_position(pl.global_position + Vector3(3.2, 1.1, -1.5), pl.global_position + Vector3(0, 0.5, 0))
+			await snap("kay_yan")
+			pl.camera.make_current()
+			pl.touch_slide = false
+			await wait(1.6)
+			var b: Bunker = g.arena.bunkers[0]
+			for s: Soldier in g.soldiers:
+				if s != pl:
+					s.set_physics_process(false)
+			var dir: Vector3 = b.global_basis.z
+			pl.global_position = b.to_global(Vector3(0, 0.1, -Bunker.D / 2 - 3.0))
+			pl.yaw = atan2(-dir.x, -dir.z)
+			pl.rotation.y = pl.yaw
+			g._cine.make_current()
+			g._cine.look_at_from_position(b.to_global(Vector3(5.5, 1.7, -Bunker.D / 2 - 6.0)), b.to_global(Vector3(0, 1.3, -Bunker.D / 2)))
+			g._was_inside = false
+			g.danger = true
+			g.big_timer = MatchManager.DOOR_CLOSE_AT + 0.05
+			while b.gap > 1.9:
+				await get_tree().physics_frame
+			pl.touch_slide = true
+			await wait(0.18)
+			await snap("kapi1")
+			await wait(0.12)
+			await snap("kapi2")
+			g.danger = false
+			for i: int in 4:
+				await wait(0.3)
+				await snap("kart%d" % i)
 		"play":
 			var m: MainMenu = await open("main_menu")
 			await wait(0.4)

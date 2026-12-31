@@ -155,6 +155,22 @@ static func impact(parent: Node3D, pos: Vector3, normal: Vector3, col: Color) ->
 	_once(parent, p, pos)
 
 
+## Kayan askerin arkasında kalkan toz.
+static func slide_dust(at: Node3D) -> void:
+	var p: CPUParticles3D = smoke_burst(16, 0.9, 0.9, Color(0.78, 0.7, 0.58, 0.55))
+	p.lifetime = 0.8
+	p.local_coords = false
+	at.add_child(p)
+	p.position = Vector3(0, 0.15, 0)
+	p.emitting = true
+	at.get_tree().create_timer(0.7).timeout.connect(func() -> void:
+		if is_instance_valid(p):
+			p.emitting = false)
+	at.get_tree().create_timer(1.7).timeout.connect(func() -> void:
+		if is_instance_valid(p):
+			p.queue_free())
+
+
 ## Patlamada savrulan beton ve tahta parçaları.
 static func debris(parent: Node3D, pos: Vector3, n: int, speed: float, size: float) -> void:
 	for group: int in 2:

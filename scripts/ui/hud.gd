@@ -33,6 +33,11 @@ var _flash: ColorRect
 var _center: Label
 var _pause: Control
 var _mouse_inside: bool = false
+## Tarayıcıda fare kilidi: bekleyen tıklama ve arka arkaya reddedilen denemeler.
+var _lock_wait: float = 0.0
+var _lock_fails: int = 0
+var _esc_guard: float = 0.0
+var _shown_ammo: int = -1
 var _shop: Control
 
 
@@ -63,6 +68,8 @@ func _ready() -> void:
 		_hit_left = 0.25
 		_hit_kill = killed
 		Sfx.play("hit", 0.0 if killed else -6.0, 0.7 if killed else 1.0))
+	Events.player_kill.connect(_on_my_kill)
+	Events.player_door_slide.connect(func() -> void: _float_text("KIL PAYI!", 72, 0.0, 0.9))
 	Events.player_hurt.connect(func(a: float) -> void: _hurt.modulate.a = minf(1.0, _hurt.modulate.a + a * 0.03 + 0.15))
 	Events.flash.connect(func(c: Color, s: float) -> void:
 		_flash.color = c
@@ -216,6 +223,7 @@ func _select_slot(slot: int) -> void:
 		s.content_margin_top = 3
 		s.content_margin_bottom = 3
 		_slots[i].add_theme_stylebox_override("panel", s)
+	UiKit.bump(_slots[slot], 1.18)
 
 
 func _make_feeds() -> void:
@@ -288,6 +296,9 @@ func _on_kill(killer: String, kt: int, weapon: String, victim: String, vt: int) 
 		r.add_child(UiKit.label("[%s]" % weapon, 16, Color(1, 0.9, 0.7)))
 	r.add_child(UiKit.label(victim, 17, Soldier.TEAM_COLORS[vt]))
 	_feed.add_child(p)
+	p.modulate.a = 0.0
+	p.create_tween().tween_property(p, "modulate:a", 1.0, 0.2)
+	UiKit.bump.call_deferred(p, 1.25)
 	if _feed.get_child_count() > 8:
 		_feed.get_child(0).queue_free()
 	var t: Tween = p.create_tween()
@@ -296,12 +307,30 @@ func _on_kill(killer: String, kt: int, weapon: String, victim: String, vt: int) 
 	t.tween_callback(p.queue_free)
 
 
+## Eleme sonrası nişangâhın yanından yükselen ödül yazısı.
+func _on_my_kill(_weapon: String, headshot: bool, sliding: bool) -> void:
+	_float_text(("KAFADAN! " if headshot else "KAYARAK! " if sliding else "") + "+100 $", 30, 40.0, 0.7)
+
+
+func _float_text(text: String, font_size: int, y: float, hold: float) -> void:
+	var l: Label = UiKit.label(text, font_size, UiKit.CASH, 12, true)
+	_play.add_child(l)
+	l.position = _play.size / 2 + Vector2(-l.get_minimum_size().x / 2, y)
+	UiKit.bump(l, 1.7)
+	var t: Tween = l.create_tween().set_parallel()
+	t.tween_property(l, "position:y", l.position.y - 130, hold + 0.4).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	t.tween_property(l, "modulate:a", 0.0, 0.4).set_delay(hold)
+	t.chain().tween_callback(l.queue_free)
+
+
 func _on_chat(sender: String, text: String, col: Color) -> void:
 	var r: HBoxContainer = HBoxContainer.new()
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	r.add_child(UiKit.label("[%s]:" % sender, 18, col, 6))
 	r.add_child(UiKit.label(text, 18, Color.WHITE, 6))
 	_chat.add_child(r)
+	r.modulate.a = 0.0
+	r.create_tween().tween_property(r, "modulate:a", 1.0, 0.25)
 	if _chat.get_child_count() > 5:
 		_chat.get_child(0).queue_free()
 	var t: Tween = r.create_tween()
@@ -347,8 +376,11 @@ func _process(delta: float) -> void:
 	for i: int in range(1, 4):
 		_slot_counts[i].text = "x%d" % GameData.count(GameData.bombs[i - 1].id)
 	_update_warnings(pl)
-	if OS.has_feature("web") and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not game.menu_open and not game.touch_mode and game.running:
-		_edge_turn(delta)
+	if pl.slot == 0 and pl.ammo != _shown_ammo:
+		_shown_ammo = pl.ammo
+		UiKit.bump(_ammo, 1.12)
+	if not game.touch_mode:
+		_watch_mouse(delta)
 
 
 func _update_warnings(pl: Player) -> void:
@@ -362,6 +394,8 @@ func _update_warnings(pl: Player) -> void:
 		_rad_bar.value = game.radiation_left(pl.global_position)
 	Sfx.set_loop("geiger", dose > 0.0 and pl.alive and not get_tree().paused and game.running, -6.0)
 	_center.text = "DİĞER OYUNCULAR BEKLENİYOR..." if game.waiting else ""
+	if not game.touch_mode and not game.waiting and not game.menu_open and pl.mouse_look.waiting():
+		_center.text = "BAKMAK İÇİN EKRANA TIKLA"
 	if game.frozen:
 		return
 	if not pl.alive:
@@ -373,7 +407,7 @@ func _update_warnings(pl: Player) -> void:
 		if game.arena.is_sheltered(pl.global_position):
 			_banner_sub.text = "SIĞINAKTASIN, GÜVENDESİN"
 		elif game.big_timer < MatchManager.DOOR_CLOSE_AT:
-			_banner_sub.text = "SIĞINAK KAPISI KAPANIYOR!"
+			_banner_sub.text = "KAPI KAPANIYOR! %s KAYARAK GİR!" % ("KAY İLE" if game.touch_mode else "C İLE")
 		else:
 			_banner_sub.text = "Sığınağa koş: %d metre (haritadaki sarı çizgi)" % pl.global_position.distance_to(game.arena.nearest_bunker(pl.global_position).position)
 
@@ -393,14 +427,32 @@ func _draw_cross() -> void:
 			_cross.draw_line(c + d * 9, c + d * 19, col, 3.5)
 
 
-## Fare kilitlenemezse (bazı tarayıcılar) kenara gelince dönmeye devam et.
+## Tarayıcıda Esc fareyi serbest bırakır ama oyuna haber vermez; kilit kaybolunca biz duraklatırız.
+func _watch_mouse(delta: float) -> void:
+	var locked: bool = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	var look: MouseLook = game.player.mouse_look
+	_esc_guard -= delta
+	if look.update(delta, locked) and game.running and not game.menu_open:
+		_esc_guard = 0.4
+		open_pause()
+	if locked:
+		_lock_fails = 0
+		_lock_wait = 0.0
+	elif _lock_wait > 0.0:
+		_lock_wait -= delta
+		if _lock_wait <= 0.0 and not game.menu_open:
+			_lock_fails += 1
+			look.free_mode = _lock_fails >= 3  # bu sayfa kilide hiç izin vermiyor
+	if look.web and look.free_mode and not locked and _mouse_inside and game.running and not game.menu_open:
+		_edge_turn(delta)
+
+
+## Kilitsiz bakış: fare kenara gelince yavaşça dönmeye devam et.
 func _edge_turn(delta: float) -> void:
 	var m: Vector2 = _root.get_local_mouse_position()
-	if not _mouse_inside:
-		return
 	var edge: float = 70.0  # kenara yaklaştıkça hızlanır
 	var push: float = clampf((m.x - _root.size.x + edge) / edge, 0.0, 1.0) - clampf((edge - m.x) / edge, 0.0, 1.0)
-	game.player.look(Vector2(push * 700.0 * delta, 0))
+	game.player.look(Vector2(push * 500.0 * delta, 0))
 
 
 func _input(event: InputEvent) -> void:
@@ -408,13 +460,15 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed and not game.touch_mode and not game.menu_open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if _lock_wait <= 0.0:
+			_lock_wait = 1.5
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_B and not _pause:
 			if _shop:
 				close_shop()
 			else:
 				open_shop()
-		elif event.physical_keycode == KEY_ESCAPE:
+		elif event.physical_keycode == KEY_ESCAPE and _esc_guard <= 0.0:
 			if _shop:
 				close_shop()
 			elif _pause:
@@ -431,6 +485,7 @@ func open_shop() -> void:
 	s.closed.connect(close_shop)
 	_root.add_child(s)
 	_shop = s
+	UiKit.fade_in(s)
 
 
 func close_shop() -> void:
@@ -456,7 +511,7 @@ func open_pause() -> void:
 	var title: Label = UiKit.label("MENÜ - SAVAŞ SÜRÜYOR!" if Net.active() else "DURAKLATILDI", 46, UiKit.CASH, 12, true)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
-	var help: Label = UiKit.label("WASD hareket   ·   Fare nişan   ·   Sol tık ateş   ·   Sağ tık yakınlaş\n1-4 silah   ·   R doldur   ·   Shift koş   ·   Boşluk zıpla   ·   B mağaza", 21, Color.WHITE, 6)
+	var help: Label = UiKit.label("WASD hareket   ·   Fare nişan   ·   Sol tık ateş   ·   Sağ tık yakınlaş\n1-4 silah   ·   R doldur   ·   Shift koş   ·   Boşluk zıpla   ·   C kay   ·   B mağaza", 21, Color.WHITE, 6)
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(help)
 	var a: Button = UiKit.button("DEVAM ET", UiKit.GREEN, 28, "play", Vector2(320, 60))
@@ -467,6 +522,8 @@ func open_pause() -> void:
 	v.add_child(b)
 	for x: Button in [a, b]:
 		x.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UiKit.fade_in(_pause)
+	UiKit.pop(v)
 
 
 ## Kurucu ayrıldı: ana menüye dön, nedenini orada göster.
