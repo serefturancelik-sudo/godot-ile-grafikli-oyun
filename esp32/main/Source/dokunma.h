@@ -1,5 +1,4 @@
 // XPT2046 dokunma çipinin gürültüsünü ayıklar. İki yazılım da (Tactility'li ve yalnız oyun) bunu kullanır.
-//  - Basınç ölçülür: parmak yokken çip boşta kalır ve rastgele konumlar verebilir.
 //  - 5 ölçümün ortancası alınır; ölçümler birbirini tutmuyorsa okuma atılır.
 //  - Tek okuma kaçınca parmak kalkmış sayılmaz; uzağa sıçrayan tek okuma da yok sayılır.
 #pragma once
@@ -42,9 +41,9 @@ struct TouchFilter {
     bool waiting() const { return pending; }
 
 private:
-    static constexpr int SAMPLES = 5, SPREAD = 250, SAME = 300, JUMP = 900, PRESS = 250, HOLD = 120;
+    static constexpr int SAMPLES = 5, SPREAD = 400, SAME = 400, JUMP = 900;
     static constexpr uint32_t RELEASE_MS = 80;
-    bool pending = false, pressure_works = false;
+    bool pending = false;
     int pending_x = 0, pending_y = 0;
     uint32_t last_ms = 0;
 
@@ -53,21 +52,16 @@ private:
         list[n] = v;
     }
 
+    // Basınç ölçülmez ve yalnız 0xD0/0x90 kullanılır: gerçek kutuda basınç kontrolü bütün dokunuşları engelledi
     template <typename Command> bool sample(Command&& command, int* out_x, int* out_y) {
-        const int z1 = command(0xB1), pressure = z1 + 4095 - command(0xC1);
-        command(0xD1); // sürücü yön değiştirdi, ilk ölçüm atılır
-        int sx[SAMPLES], sy[SAMPLES];
+        int sx[SAMPLES], sy[SAMPLES], n = 0;
         for (int i = 0; i < SAMPLES; i++) {
-            insert(sx, i, command(0xD1));
-            insert(sy, i, command(i == SAMPLES - 1 ? 0x90 : 0x91)); // son komut çipi uyutur
+            const int rx = command(0xD0), ry = command(0x90);
+            if (rx <= 150 || rx >= 3950 || ry <= 150 || ry >= 3950) continue;
+            insert(sx, n, rx); insert(sy, n, ry); n++;
         }
-        const int mx = sx[SAMPLES / 2], my = sy[SAMPLES / 2];
-        if (mx < 130 || mx > 3980 || my < 130 || my > 3980) return false;
-        if (sx[SAMPLES - 2] - sx[1] > SPREAD || sy[SAMPLES - 2] - sy[1] > SPREAD) return false; // uçtaki ikişer ölçüme bakılmaz
-        const bool pressed = z1 > 20 && pressure > (down ? HOLD : PRESS);
-        if (pressed) pressure_works = true;
-        if (!pressed && pressure_works) return false; // basınç ölçümü çalışmayan çiplerde yalnız konuma güvenilir
-        *out_x = mx; *out_y = my;
+        if (n < 4 || sx[n - 2] - sx[1] > SPREAD || sy[n - 2] - sy[1] > SPREAD) return false; // uçtaki birer ölçüme bakılmaz
+        *out_x = sx[n / 2]; *out_y = sy[n / 2];
         return true;
     }
 };

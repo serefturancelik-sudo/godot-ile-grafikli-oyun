@@ -42,7 +42,7 @@ Ekran aynı anda tek dokunuş algılar. Bu yüzden asker düşmanı görünce ke
 Pinler oyunun kodunda yazmaz; oyun ekranı ve dokunmayı Tactility'den ister.
 
 ## Dokunma ve çökme
-- `main/Source/dokunma.h`: çipin basınç ölçüsüne bakar, 5 okumanın ortancasını alır, iki kez doğrular. Denemesi: `testler/dokunma.cpp` (gürültülü sahte çip).
+- `main/Source/dokunma.h`: 5 okumanın ortancasını alır, iki kez doğrular. Denemesi: `testler/dokunma.cpp` (gürültülü sahte çip).
 - Yalnız oyun sürümünde dokunma kayarsa menüdeki **DOKUNMA**'ya bas ya da kutuyu ekrana parmağını basılı tutarak aç.
 - Aynı sürüm çökerse yeniden açılınca menünün üstünde nedenini yazar: `GÜÇ YETMEDİ` ya da `HATA` ve kod adresleri (`xtensa-esp32-elf-addr2line` ile okunur, başlarına `40` eklenir).
 
