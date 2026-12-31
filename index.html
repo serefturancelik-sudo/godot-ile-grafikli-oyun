@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nükleer Savaşı</title>
+<meta name="description" content="Tarayıcıda, telefonda ve Windows'ta oynanan ücretsiz 3B takım savaşı. Tek başına veya arkadaşlarınla.">
+<meta property="og:title" content="Nükleer Savaşı">
+<meta property="og:image" content="resim/kasaba.jpg">
+<link rel="icon" href="resim/icon.png">
+<style>
+@font-face{font-family:Fira;src:url(resim/FiraSansCondensed-Black.ttf);font-weight:900;font-display:swap}
+@font-face{font-family:Fira;src:url(resim/FiraSansCondensed-Bold.ttf);font-weight:600;font-display:swap}
+:root{--bg:#1d130d;--panel:#2b1d14;--line:#4d3524;--ink:#ffeed2;--soft:#d9bd98;--gold:#ffc04a;--green:#2f9e3a;--blue:#1f7fd6;--slate:#5d6a78;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:600 18px/1.55 Fira,"Roboto Condensed",system-ui,sans-serif}
+.wrap{width:min(1080px,100% - 40px);margin-inline:auto}
+header{background:linear-gradient(#1d130d55,#1d130d00 40%,#1d130d),url(resim/menu.jpg) 60% 30%/cover;padding:36px 0 56px;text-align:center}
+header img{width:min(440px,80vw);height:auto;filter:drop-shadow(0 8px 24px #000a)}
+header p{margin:8px auto 26px;max-width:34em;font-size:21px;text-shadow:0 2px 8px #000}
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+h2{font-weight:900;font-size:34px;line-height:1.15;color:var(--gold);margin:0 0 18px;text-wrap:balance}
+h3{font-weight:900;font-size:23px;margin:0 0 2px;color:var(--gold)}
+section{padding:44px 0}
+p{margin:0 0 12px}
+.btns{display:flex;flex-wrap:wrap;gap:14px;justify-content:center}
+.btn{display:grid;min-width:210px;padding:13px 26px;border-radius:12px;border:3px solid #ffffff40;color:#fff;text-decoration:none;text-align:center;font-weight:900;font-size:24px;line-height:1.2;background:var(--slate);box-shadow:0 5px 0 #0006}
+.btn small{font-weight:600;font-size:15px;opacity:.92}
+.btn:hover{filter:brightness(1.12)}
+.btn:active{transform:translateY(3px);box-shadow:0 2px 0 #0006}
+.btn:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.play{background:var(--green)}.apk{background:var(--blue)}
+.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:18px}
+.maps figure{margin:0;background:var(--panel);border:2px solid var(--line);border-radius:12px;overflow:hidden}
+.maps img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+.maps figcaption{padding:12px 16px 16px;color:var(--soft)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:36px;align-items:center}
+.two img{width:100%;border-radius:12px;border:2px solid var(--line)}
+ol{margin:0;padding-left:1.3em}li{margin-bottom:8px}
+form{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+input{flex:1 1 170px;min-width:0;padding:10px 14px;border-radius:12px;border:3px solid var(--line);background:#120b07;color:var(--gold);font:900 26px Fira,sans-serif;letter-spacing:.14em;text-align:center}
+form .btn{min-width:0;font-family:inherit;cursor:pointer}
+.band{background:var(--panel);border-block:2px solid var(--line)}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--gold);font-weight:900;white-space:nowrap}
+.scroll{overflow-x:auto}
+footer{padding:30px 0 46px;color:var(--soft);text-align:center;font-size:16px}
+a{color:var(--gold)}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>Nükleer Savaşı</h1>
+<img src="resim/logo.png" alt="Nükleer Savaşı" width="1020" height="600">
+<p>Blok askerler, üç boy nükleer bomba, tek bir sığınak. Botlara karşı tek başına ya da arkadaşlarınla aynı odada oyna.</p>
+<div class="btns">
+<a class="btn play" href="oyna/">OYNA<small>Tarayıcıda, kurulum yok</small></a>
+<a class="btn apk" href="indir/NukleerSavasi.apk" download>ANDROID<small>APK, 45 MB</small></a>
+<a class="btn" href="indir/NukleerSavasi_Windows.zip" download>WINDOWS<small>ZIP, 48 MB</small></a>
+</div></div></header>
+
+<section><div class="wrap">
+<h2>Üç harita</h2>
+<div class="maps">
+<figure><img src="resim/kasaba.jpg" alt="Yıkık binalar arasında askerler" loading="lazy"><figcaption><h3>Yıkık Kasaba</h3>Binalar arasında yakın çatışma.</figcaption></figure>
+<figure><img src="resim/col.jpg" alt="Palmiyeli çöl karakolu ve kayalar" loading="lazy"><figcaption><h3>Çöl Karakolu</h3>Açık alan, az siper, uzun menzil.</figcaption></figure>
+<figure><img src="resim/kar.jpg" alt="Karlı limanda renkli konteynerler" loading="lazy"><figcaption><h3>Kar Limanı</h3>Konteynerlerin arasında saklambaç.</figcaption></figure>
+</div></div></section>
+
+<section class="band"><div class="wrap two">
+<div>
+<h2>Arkadaşlarınla oyna</h2>
+<ol>
+<li>Biriniz OYNA, ÇOK OYUNCULU, ODA KUR yolunu izlesin.</li>
+<li>Çıkan 6 haneli kodu arkadaşlarına yollasın.</li>
+<li>Herkes kodu yazıp odaya girsin, kurucu BAŞLAT'a bassın.</li>
+</ol>
+<p>En fazla 8 kişi girer, boş yerleri botlar doldurur. Site, Android ve Windows sürümleri birlikte oynar. Kurucu maç boyunca oyunu açık tutmalı.</p>
+<form action="oyna/"><input name="oda" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="KOD" aria-label="6 haneli oda kodu" autocomplete="off"><button class="btn play">ODAYA GİR</button></form>
+</div>
+<img src="resim/lobi.jpg" alt="Oda ekranı: kod, takımlar ve harita seçimi" loading="lazy">
+</div></section>
+
+<section><div class="wrap two">
+<div><h2>Denetimler</h2><div class="scroll"><table>
+<tr><th>WASD, fare</th><td>Yürü, nişan al ve ateş et</td></tr>
+<tr><th>1 - 4</th><td>Tüfek, küçük, orta ve büyük bomba</td></tr>
+<tr><th>Shift, Boşluk</th><td>Koş, zıpla</td></tr>
+<tr><th>R, B, Esc</th><td>Doldur, mağaza, menü</td></tr>
+<tr><th>Telefon</th><td>Yan çevir. Sol çubukla yürü, sağı kaydırarak bak</td></tr>
+</table></div></div>
+<div><h2>APK kurulumu</h2>
+<ol>
+<li>Dosyayı telefona indir ve aç.</li>
+<li>Android sorarsa tarayıcına "bilinmeyen uygulama yükleme" izni ver.</li>
+<li>Kurulunca bu izni geri kapatabilirsin.</li>
+</ol>
+<p>64 bit işlemcili Android telefon gerekir. iPhone'da tarayıcıdan oyna.</p></div>
+</div></section>
+
+<footer><div class="wrap">Yapımcı: Çipil Games. Godot 4.5 ile yapıldı. <a href="https://github.com/serefturancelik-sudo/godot-ile-grafikli-oyun">Kaynak kodu</a></div></footer>
+</body></html>
