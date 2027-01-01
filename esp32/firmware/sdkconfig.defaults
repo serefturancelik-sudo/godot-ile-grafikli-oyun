@@ -23,3 +23,5 @@ CONFIG_LOG_DEFAULT_LEVEL_WARN=y
 CONFIG_LOG_MAXIMUM_LEVEL_INFO=y
 # Alıcı her açılışta baştan ayarlanır (0,1 sn): zayıf çeken ağda kayıtlı ayara güvenme
 CONFIG_ESP_PHY_RF_CAL_FULL=y
+# Bazı modemler, verdikleri adrese kendileri ARP cevabı verir; denetim o adresi dolu sanıp reddediyor
+CONFIG_LWIP_DHCP_DOES_NOT_CHECK_OFFERED_IP=y

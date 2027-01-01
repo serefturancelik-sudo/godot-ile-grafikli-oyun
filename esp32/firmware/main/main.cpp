@@ -1,6 +1,7 @@
 // Nükleer Savaşı: tek başına çalışan ESP32 yazılımı (Tactility gerekmez). Ekran, dokunma, kayıt ve Wi-Fi burada.
 // Oyunun kendisi ../../main/Source/game.c ve hd.h içinde.
 #include "dokunma.h"
+#include "ev_agi.h"
 #include "game.h"
 #include "net.h"
 
@@ -305,6 +306,10 @@ static bool wifi_on, wifi_ready;
 static std::atomic<bool> home_linked, home_wanted;
 static std::atomic<int> home_reason;           // son kopma nedeni (WIFI_REASON_...)
 static std::atomic<bool> home_joined;          // modeme bağlandı, adres bekleniyor
+static std::atomic<uint32_t> home_joined_ms;
+static esp_netif_t* home_net;
+static bool own_ip_tried, own_ip_used;         // modem adres vermeyince kutu kendisi seçer (ev_agi.h)
+static struct LastIp { char ssid[33]; esp_netif_ip_info_t ip; } last_ip; // modemin en son verdiği adres
 static int64_t home_try;
 static int home_way;
 static char target_ssid[33], target_password[65];
@@ -314,7 +319,7 @@ static bool own_now; // ev ağı olmadı: yeniden başlayana ya da ağ seçilene
 
 static void wifi_event(void*, esp_event_base_t base, int32_t id, void* data) {
     if (base == IP_EVENT) { home_linked = true; return; }
-    if (id == WIFI_EVENT_STA_CONNECTED) { home_joined = true; return; }
+    if (id == WIFI_EVENT_STA_CONNECTED) { home_joined_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000); home_joined = true; return; }
     if (id != WIFI_EVENT_STA_DISCONNECTED) return;
     home_linked = home_joined = false;
     home_reason = static_cast<wifi_event_sta_disconnected_t*>(data)->reason;
@@ -322,7 +327,7 @@ static void wifi_event(void*, esp_event_base_t base, int32_t id, void* data) {
 }
 static bool start_wifi(wifi_mode_t mode) {
     if (!wifi_ready) {
-        if (esp_netif_init() != ESP_OK || esp_event_loop_create_default() != ESP_OK || !esp_netif_create_default_wifi_ap() || !esp_netif_create_default_wifi_sta()) return false;
+        if (esp_netif_init() != ESP_OK || esp_event_loop_create_default() != ESP_OK || !esp_netif_create_default_wifi_ap() || !(home_net = esp_netif_create_default_wifi_sta())) return false;
         esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, wifi_event, nullptr);
         esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, wifi_event, nullptr);
         esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, nullptr);
@@ -338,8 +343,8 @@ static bool start_wifi(wifi_mode_t mode) {
     config.ap.channel = 6;
     config.ap.authmode = WIFI_AUTH_WPA2_PSK;
     if (esp_wifi_set_mode(mode) != ESP_OK || (mode == WIFI_MODE_AP && esp_wifi_set_config(WIFI_IF_AP, &config) != ESP_OK) || esp_wifi_start() != ESP_OK) { esp_wifi_deinit(); return false; }
-    // Kutunun kendi ağı 11 dBm (tablet yanında). Uzaktaki modeme tam güç; kutu az önce güç yetmediği için kapandıysa 15 dBm
-    esp_wifi_set_max_tx_power(mode == WIFI_MODE_AP ? 44 : esp_reset_reason() == ESP_RST_BROWNOUT ? 60 : 78);
+    // Kutunun kendi ağı 11 dBm (tablet yanında), modem için home_connect sırayla üç güç dener
+    esp_wifi_set_max_tx_power(mode == WIFI_MODE_AP ? 44 : 60);
     esp_wifi_set_country_code("TR", true); // 12 ve 13. kanallar da açık
     if (mode == WIFI_MODE_STA) esp_wifi_set_ps(WIFI_PS_NONE); // uyku açıkken paketler 100 ms gecikir
     wifi_on = true;
@@ -386,6 +391,12 @@ static bool home_connect(int way) {
     if (esp_wifi_set_config(WIFI_IF_STA, &config) != ESP_OK) return false;
     if (way) esp_wifi_disable_pmf_config(WIFI_IF_STA);
     esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | (way < 2 ? WIFI_PROTOCOL_11N : 0));
+    esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW20); // dar kanal, zayıf sinyalde daha sağlam
+    // Küçük USB kaynağında tam güç veri paketlerini bozabilir: sırayla 15, 19,5 ve 11 dBm denenir
+    static constexpr int8_t POWER[3] = { 60, 78, 44 };
+    esp_wifi_set_max_tx_power(way == 1 && esp_reset_reason() == ESP_RST_BROWNOUT ? 52 : POWER[way]);
+    esp_netif_dhcpc_start(home_net); // önceki denemede kendi adresini seçmiş olabilir
+    own_ip_tried = own_ip_used = false;
     home_linked = home_joined = false;
     home_try = esp_timer_get_time();
     home_wanted = true;
@@ -402,7 +413,23 @@ static bool join_home(const char* ssid, const char* password) {
 /** Sürekli çağrılır: 11 saniyede bağlantı kurulamadıysa sıradaki ayarla yeniden dener */
 static void push_home() {
     const int64_t now = esp_timer_get_time();
-    if (!home_wanted || home_linked) { home_try = now; return; }
+    if (!home_wanted || home_linked) {
+        home_try = now;
+        if (home_linked && !own_ip_used) { // modemin verdiği adresi sakla
+            LastIp got = {};
+            strcpy(got.ssid, target_ssid);
+            if (esp_netif_get_ip_info(home_net, &got.ip) == ESP_OK && got.ip.ip.addr && memcmp(&got, &last_ip, sizeof(got)) != 0) { last_ip = got; store("ip", &last_ip, sizeof(last_ip)); }
+        }
+        return;
+    }
+    if (home_joined && !own_ip_tried && static_cast<uint32_t>(now / 1000) - home_joined_ms > 6000) {
+        own_ip_tried = true;
+        static constexpr uint32_t GATEWAYS[] = { ESP_IP4TOADDR(192, 168, 1, 1), ESP_IP4TOADDR(192, 168, 0, 1), ESP_IP4TOADDR(192, 168, 2, 1), ESP_IP4TOADDR(192, 168, 100, 1), ESP_IP4TOADDR(192, 168, 8, 1), ESP_IP4TOADDR(192, 168, 1, 254) };
+        uint8_t mac[6] = {};
+        esp_read_mac(mac, ESP_MAC_WIFI_STA);
+        own_ip_used = own_address(home_net, strcmp(last_ip.ssid, target_ssid) == 0 ? last_ip.ip : esp_netif_ip_info_t {}, GATEWAYS, sizeof(GATEWAYS) / sizeof(GATEWAYS[0]), mac[5]);
+        return;
+    }
     if (now - home_try > (home_joined ? 16000000 : 11000000)) home_connect(home_way = (home_way + 1) % 3);
 }
 static bool use_home() { return home.mode == 1 && !own_now; }
@@ -413,7 +440,7 @@ static bool bad_password() {
 /** Odada kodun altında yazan açıklama */
 static const char* home_problem() {
     static char text[96];
-    const int code = home_joined ? 1000 : home_reason.load(); // 1000: modeme girildi ama adres gelmedi
+    const int code = home_joined ? (own_ip_tried ? 2000 : 1000) + dhcp_step(home_net) : home_reason.load(); // 1000: modeme girildi, adres bekleniyor, 2000: modem ARP'ye de cevap vermedi
     if (own_now) snprintf(text, sizeof(text), "EV AĞI OLMADI (%d/%d). TABLETİ BU AĞA BAĞLA, KODU YAZ", code, -target_rssi);
     else if (!use_home()) return "TABLETİ BU AĞA BAĞLA, SONRA KODU YAZ";
     else if (code) snprintf(text, sizeof(text), "BİRAZ BEKLE, YENİDEN DENENİYOR (%d/%d)", code, -target_rssi);
@@ -568,6 +595,7 @@ extern "C" void app_main() {
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
     snprintf(wifi_name, sizeof(wifi_name), "NUKLEER-%02X", mac[5]);
     if (!load("ev", &home, sizeof(home))) home = {};
+    if (!load("ip", &last_ip, sizeof(last_ip))) last_ip = {};
     show_wifi();
 
     SaveData save = {};
