@@ -76,7 +76,7 @@ summary{cursor:pointer;color:var(--gold)}
 <p>İlk iki seçenek de kutuda şu an yüklü olan yazılımı ve ona sonradan eklenmiş uygulamaları siler. SD karta dokunmaz. Eski sistemine dönmek için aşağıdan "Kendi .bin dosyam"ı seçip eski yazılımının dosyasını yükle. O dosya sende yoksa yüklemeden önce bul.</p></div>
 <div class="kutu">
 <label class="sec"><input type="radio" name="ne" value="tactility" checked><span><b>Tactility + Nükleer Savaşı</b><br>Kutunun menüsü kalır, oyun uygulamaların arasında açılır. SD kart takılı olmalı</span></label>
-<label class="sec"><input type="radio" name="ne" value="oyun"><span><b>Yalnız Nükleer Savaşı</b><br>Kutu doğrudan oyunla açılır, görüntüsü en net olan bu</span></label>
+<label class="sec"><input type="radio" name="ne" value="oyun"><span><b>Yalnız Nükleer Savaşı</b><br>Kutu doğrudan oyunla açılır, görüntüsü en net olan bu. Güncellerken kayıtların ve Wi-Fi ağların silinmez</span></label>
 <label class="sec"><input type="radio" name="ne" value="dosya"><span>Kendi .bin dosyam (eski sisteme dönmek için)<input type="file" id="dosya" accept=".bin,application/octet-stream" hidden></span></label>
 <label class="sec"><input type="checkbox" id="onay"><span>Kutudaki yazılımın silineceğini anladım</span></label>
 <label class="sec"><input type="checkbox" id="yavas"><span>Yavaş yükle, birkaç dakika sürer (hata alırsan bunu işaretle)</span></label>
@@ -94,7 +94,7 @@ summary{cursor:pointer;color:var(--gold)}
 <p>Başka bir yükleyici kullanacaksan: <a href="NukleerSavasi_Tactility.bin" download>Tactility + oyun .bin</a> veya <a href="NukleerSavasi_ESP32.bin" download>yalnız oyun .bin</a>, adres 0x0.</p></div>
 <div class="kutu"><h3>İlk açılış</h3>
 <p><b>Tactility + oyun:</b> dokunma ayarını yap, Wi-Fi'ye bağlan, uygulamalardan <b>Nukleer Savasi</b>'yi aç. BİRLİKTE'ye basınca çıkan 6 haneli kodu, aynı Wi-Fi'deki tablette oyunun ÇOK OYUNCULU ekranına yaz.</p>
-<p><b>Yalnız oyun:</b> çıkan üç hedefe sırayla dokun, sonra evdeki Wi-Fi ağını seçip şifresini yaz (yalnız 2.4 GHz ağlar görünür). BİRLİKTE'ye basınca çıkan 6 haneli kodu, aynı Wi-Fi'deki tablette oyunun ÇOK OYUNCULU ekranına yaz.</p></div>
+<p><b>Yalnız oyun:</b> çıkan üç hedefe sırayla dokun, sonra evdeki Wi-Fi ağını seçip şifresini yaz (yalnız 2.4 GHz ağlar görünür). Kutu son 4 ağı hatırlar, yakında olana kendisi bağlanır, hiçbiri yoksa listeyi açar. BİRLİKTE'ye basınca çıkan 6 haneli kodu, aynı Wi-Fi'deki tablette oyunun ÇOK OYUNCULU ekranına yaz.</p></div>
 </main>
 <footer><div class="wrap"><a href="../">Ana sayfa</a> · Yükleyici: <a href="https://github.com/espressif/esptool-js">esptool-js</a> (<a href="esptool-js-LICENSE.txt">Apache 2.0</a>) · <a href="https://github.com/TactilityProject/Tactility">Tactility</a> (GPL 3.0), <a href="https://github.com/serefturancelik-sudo/godot-ile-grafikli-oyun/tree/main/esp32/tactility">eklenen kod</a></div></footer>
 <script type="module">
@@ -166,8 +166,11 @@ $('yukle').onclick=async()=>{
     }
     adim='yaz';durum('Yükleniyor, kabloyu çekme...');
     try{navigator.wakeLock&&await navigator.wakeLock.request('screen')}catch(e){}
-    await yukleyici.writeFlash({fileArray:[{data:veri,address:0}],flashMode:'keep',flashFreq:'keep',flashSize:'keep',eraseAll:false,compress:true,
-      reportProgress:(i,n,t)=>{const y=n/t*100;$('cubuk').value=y;$('durum').textContent=`Yükleniyor: %${y|0}. Kabloyu çekme.`}});
+    // 0x9000-0xF000 kutunun kayıtları (Wi-Fi, dokunma, başarımlar): oyunun kendi dosyasında o araya dokunma
+    const koru=secim()=='oyun'||String.fromCharCode(...veri.subarray(0xF000,0xF004))=='NSW1';
+    const parca=koru?[{data:veri.subarray(0,0x9000),address:0},{data:veri.subarray(0xF000),address:0xF000}]:[{data:veri,address:0}];
+    await yukleyici.writeFlash({fileArray:parca,flashMode:'keep',flashFreq:'keep',flashSize:'keep',eraseAll:false,compress:true,
+      reportProgress:(i,n,t)=>{const y=i<parca.length-1?0:n/t*100;$('cubuk').value=y;$('durum').textContent=`Yükleniyor: %${y|0}. Kabloyu çekme.`}});
     adim='bitti';await yukleyici.after('hard_reset');
     $('cubuk').value=100;durum(secim()=='dosya'?'Yüklendi! Kutu yeniden başlıyor.':'Yüklendi! Kutu şimdi açılıyor. Açılmazsa karttaki EN düğmesine bas.','iyi');
   }catch(e){
