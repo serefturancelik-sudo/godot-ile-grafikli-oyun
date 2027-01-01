@@ -225,12 +225,22 @@ static void draw_bands() {
     }
 }
 
+static struct { void (*run)(void*, int, int); void* data; int from, to; } half_job;
 static void helper_task(void*) {
     while (true) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        draw_bands();
+        if (half_job.run) half_job.run(half_job.data, half_job.from, half_job.to);
+        else draw_bands();
         xTaskNotifyGive(main_task);
     }
+}
+
+static void split_job(void (*run)(void*, int, int), void* data, int count) {
+    half_job = { run, data, count / 2, count };
+    xTaskNotifyGive(helper);
+    run(data, 0, count / 2);
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    half_job.run = nullptr;
 }
 
 static void draw_frame() {
@@ -797,6 +807,7 @@ extern "C" void app_main() {
         return;
     }
     vTaskPrioritySet(nullptr, 2);
+    game_set_split(split_job);
     open_touch();
     uint8_t line = 0; // 0: ekran hızı denenebilir, 1: deneme sürüyor, 2: hep güvenli hız
     load("ekranhiz", &line, sizeof(line));
@@ -892,7 +903,10 @@ extern "C" void app_main() {
             ESP_LOGW(TAG, "ag %d, bos bellek %u", net != nullptr, static_cast<unsigned>(esp_get_free_heap_size()));
         }
 
+        const int64_t before = esp_timer_get_time();
         game_prepare(game);
+        static int ready_us, draw_us;
+        ready_us = static_cast<int>(esp_timer_get_time() - before);
 #if defined(NS_TEST) && !defined(NS_SIM)
         { static int n; dump = ++n == 60; if (n > 100 && n % 50 == 0) lcd_clock(n % 100 ? LCD_SAFE : LCD_QUIET); }
 #endif
@@ -903,11 +917,18 @@ extern "C" void app_main() {
         if (down == was_down && now - drawn < wait) { vTaskDelay(pdMS_TO_TICKS(10)); continue; }
         drawn = now;
         was_down = down;
+        const int64_t begin = esp_timer_get_time();
         draw_frame();
+        draw_us = static_cast<int>(esp_timer_get_time() - begin);
         if (++frames == 20) {
             const int64_t t = esp_timer_get_time();
             const int fps = static_cast<int>(20000000 / (t - fps_start));
             game_set_fps(game, fps);
+            if (game_is_playing(game)) { // duraklatınca görünen ölçüm: hat MHz, yumuşaklık, hazırlık ms, çizim ms
+                static char text[48];
+                snprintf(text, sizeof(text), "%d/%d/%d/%d", lcd_hz / 1000000, game_fine(), ready_us / 1000, draw_us / 1000);
+                game_set_speed_note(text);
+            }
             if (game_is_playing(game)) {
                 // Çizim hattın gerisinde kalıyorsa yumuşatmayı azalt: akıcılık önce gelir
                 static int slow;
@@ -919,12 +940,13 @@ extern "C" void app_main() {
             // Maçta modem iyi duyuluyorsa ekran hattı yavaşlatılmaz
             int signal = -100;
             if (wifi_on) {
-                const bool near = game_is_playing(game) && use_home() && home_linked && esp_wifi_sta_get_rssi(&signal) == ESP_OK && signal > (lcd_hz == LCD_SAFE ? -68 : -60);
+                const bool near = game_is_playing(game) && use_home() && home_linked && esp_wifi_sta_get_rssi(&signal) == ESP_OK && signal > (lcd_hz == LCD_SAFE ? -78 : -72);
                 lcd_clock(near ? LCD_SAFE : LCD_QUIET);
             }
 #endif
 #ifdef NS_TEST
             ESP_LOGW(TAG, "%d FPS, bos bellek %u, en az %u", static_cast<int>(20000000 / (t - fps_start)), static_cast<unsigned>(esp_get_free_heap_size()), static_cast<unsigned>(esp_get_minimum_free_heap_size()));
+            ESP_LOGW(TAG, "hazirlik %d us, cizim %d us", ready_us, draw_us);
 #endif
             fps_start = t;
             frames = 0;

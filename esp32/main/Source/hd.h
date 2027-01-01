@@ -241,6 +241,10 @@ HOT static void hd_cast(Game* g, int x) {
     }
 }
 
+static void (*hd_split)(void (*job)(void*, int, int), void* data, int count); // işi iki çekirdeğe böler (kutuda)
+void game_set_split(void (*split)(void (*job)(void*, int, int), void*, int)) { hd_split = split; }
+HOT static void hd_cast_some(void* data, int from, int to) { for (int x = from; x < to; x++) hd_cast((Game*)data, x); }
+
 enum { VK_TREE = 110, VK_CAR = 114, VK_ME = 118 };
 
 static void hd_prepare(Game* g, bool menu) {
@@ -266,10 +270,12 @@ static void hd_prepare(Game* g, bool menu) {
     if (g->s[g->me].in_bunker) hd.eye = MINF(hd.eye, BUNKER_H - 0.08f);
     const float turn = g->cam_a < 0 ? g->cam_a + 2 * PI : g->cam_a;
     const int w = image(R_GOK_0)->w;
+    if (hd_split) hd_split(hd_cast_some, g, SCR_W); else hd_cast_some(g, 0, SCR_W);
+    static float bend[SCR_W]; // sütunların açısı hiç değişmez, bir kez hesaplanır
+    if (bend[0] == 0) for (int x = 0; x < SCR_W; x++) bend[x] = atan2f((x - SCR_W / 2) * (2.0f / SCR_W) * FOV, 1);
+    const float wide_sky = w * 32 / (2 * PI);
     for (int x = 0; x < SCR_W; x++) {
-        hd_cast(g, x);
-        float a = turn + atan2f((x - SCR_W / 2) * (2.0f / SCR_W) * FOV, 1);
-        int s = (int)(a * w * 32 / (2 * PI)); hd.horizon_x[x] = (uint16_t)((s + w * 64) % (w * 32));
+        int s = (int)((turn + bend[x]) * wide_sky); hd.horizon_x[x] = (uint16_t)((s + w * 64) % (w * 32));
     }
 }
 
@@ -333,7 +339,13 @@ HOT static void hd_floor_row(const Band* b, int y, uint16_t* row) {
     const bool fine = hd_fine > 1, sw = g->swapped; const int half = 1 << (shift - 1);
     int last = -1; uint32_t c00 = 0, c01 = 0, c10 = 0, c11 = 0;
 #endif
+#ifdef YUMUSAK
+    uint32_t left = 0;
+#endif
     for (int x = 0; x < SCR_W; x++, px += sx, py += sy) {
+#ifdef YUMUSAK
+        if (fine && x & 1 && x < SCR_W - 1) continue; // tek noktalar iki komşusunun ortalamasıdır
+#endif
         const uint32_t cx = (uint32_t)px >> 16, cy = (uint32_t)py >> 16;
         int kind = G_GROUND;
         if (cx < MAP_N && cy < MAP_N) kind = hd.ground[cy * MAP_N + cx];
@@ -350,17 +362,17 @@ HOT static void hd_floor_row(const Band* b, int y, uint16_t* row) {
                 last = now;
             }
             const int fu = qx >> (shift - 5) & 31, fv = qy >> (shift - 5) & 31;
-            row[x] = narrow(sw, BLEND(BLEND(c00, c01, fu), BLEND(c10, c11, fu), fv));
-            if (kind != G_ROAD) continue;
+            uint32_t c = BLEND(BLEND(c00, c01, fu), BLEND(c10, c11, fu), fv);
+            if (kind == G_ROAD && (((uint32_t)(px - (12 << 16) + 2100) < 4200 && (py & 0xFFFF) < 34000) || ((uint32_t)(py - (12 << 16) + 2100) < 4200 && (px & 0xFFFF) < 34000))) c = wide(sw, line);
+            row[x] = narrow(sw, c);
+            if (x > 1 && !(x & 1)) row[x - 1] = narrow(sw, BLEND(left, c, 16));
+            left = c;
+            continue;
         }
 #endif
         const uint8_t c = tex[kind][(((py >> shift) & mask) << row_shift) | ((px >> shift) & mask)];
         if (kind == G_ROAD && (((uint32_t)(px - (12 << 16) + 2100) < 4200 && (py & 0xFFFF) < 34000) || ((uint32_t)(py - (12 << 16) + 2100) < 4200 && (px & 0xFFFF) < 34000))) row[x] = line;
-#ifdef YUMUSAK
-        else if (!fine) row[x] = (kind == G_CONCRETE ? dark : lut)[c];
-#else
         else row[x] = (kind == G_CONCRETE ? dark : lut)[c];
-#endif
     }
 }
 

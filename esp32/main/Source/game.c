@@ -744,6 +744,8 @@ bool game_wants_exit(const Game* g) { return g->exit; }
 bool game_take_calibrate(Game* g) { bool v = g->exit; g->exit = false; return v; }
 #endif
 void game_set_fps(Game* g, int fps) { g->fps = fps; }
+static const char* speed_note = "";
+void game_set_speed_note(const char* text) { speed_note = text; }
 bool game_take_save(Game* g, SaveData* save) {
     if (!g->save_dirty || g->state == ST_PLAY) return false; // SD karta oyun sırasında yazılmaz, takılma olmasın
     g->save_dirty = false; *save = g->save; return true;
@@ -1500,7 +1502,7 @@ void game_render(Game* g, uint16_t* out, int y0, int y1) {
             dim(&b, 0, 0, 320, 240); text_c(&b, 160, 44, "DURAKLADI", 4, C_YELLOW);
             if (g->net == NET_CLIENT) break;
             button(&b, 80, 90, 160, 42, "DEVAM", 2, C_GREEN_D); button(&b, 80, 142, 160, 42, "MENÜ", 2, C_RED_D);
-            if (g->fps) { char t[12]; put_str(put_int(t, g->fps), " FPS"); text_c(&b, 160, 200, t, 1, C_WHITE); }
+            if (g->fps) { char t[72]; put_str(put_str(put_int(t, g->fps), " FPS  "), speed_note); text_c(&b, 160, 200, t, 1, C_WHITE); }
             break;
         case ST_END: draw_end(&b); break;
         case ST_LOBBY: draw_lobby(&b); break;
