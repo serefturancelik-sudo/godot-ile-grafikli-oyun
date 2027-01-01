@@ -9,7 +9,7 @@ H = T + "/Modules/nukleer-savasi"; os.makedirs(H, exist_ok=True)
 for f in ("game.c", "game.h", "hd.h", "veri.h", "maps.h", "font.h", "net.cpp", "net.h", "main.cpp"): shutil.copy(f"{K}/{f}", H)
 for f in ("veri.bin", "sayfa.bin"): shutil.copy(f"{B}/{f}", H)
 open(H + "/CMakeLists.txt", "w").write("""idf_component_register(SRCS main.cpp net.cpp game.c INCLUDE_DIRS .
-    REQUIRES TactilityKernel TactilityFreeRtos app-module lvgl-module lvgl-window-manager-module lwip
+    REQUIRES TactilityKernel TactilityFreeRtos app-module lvgl-module lvgl-window-manager-module lwip esp_netif
     EMBED_FILES veri.bin sayfa.bin)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE HD=1 HD_KUCUK=1)
 target_compile_options(${COMPONENT_LIB} PRIVATE -ffast-math)

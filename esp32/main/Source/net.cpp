@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #ifdef ESP_PLATFORM
+#include <esp_netif.h>
 #include <lwip/sockets.h>
 #define net_select lwip_select
 #define net_shut(fd) lwip_close(fd)
@@ -284,12 +285,18 @@ static bool serve_socket(Net* n, Conn* c, uint32_t now) {
     return true;
 }
 
-/** Kutunun ağdaki adresi: paket göndermeden, dışarı giden yolun adresi sorulur */
+/** Kutunun ağdaki adresi. ESP32 ağ kartına sorar (lwIP, UDP soketinin kendi adresini vermez); bilgisayar, paket göndermeden dışarı giden yola bakar. */
 static void update_address(Net* n) {
 #if defined(HD) && !defined(HD_KUCUK)
     if (game_own_wifi()) { game_set_address(n->game, "192.168.4.1"); return; } // kutunun kendi ağındaki sabit adresi
 #endif
     char text[28] = "";
+    uint32_t ip = 0;
+#ifdef ESP_PLATFORM
+    esp_netif_ip_info_t info {};
+    esp_netif_t* card = esp_netif_get_default_netif();
+    if (card && esp_netif_get_ip_info(card, &info) == ESP_OK) ip = ntohl(info.ip.addr);
+#else
     const int fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (fd >= 0) {
         sockaddr_in a {};
@@ -297,12 +304,11 @@ static void update_address(Net* n) {
         a.sin_family = AF_INET;
         a.sin_port = htons(53);
         a.sin_addr.s_addr = htonl(0x08080808);
-        if (connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0 && getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len) == 0) {
-            const uint32_t ip = ntohl(a.sin_addr.s_addr);
-            if (ip != 0) snprintf(text, sizeof(text), n->port == 80 ? "%d.%d.%d.%d" : "%d.%d.%d.%d:%d", (int)(ip >> 24), (int)(ip >> 16 & 255), (int)(ip >> 8 & 255), (int)(ip & 255), n->port);
-        }
+        if (connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0 && getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len) == 0) ip = ntohl(a.sin_addr.s_addr);
         net_shut(fd);
     }
+#endif
+    if (ip != 0) snprintf(text, sizeof(text), n->port == 80 ? "%d.%d.%d.%d" : "%d.%d.%d.%d:%d", (int)(ip >> 24), (int)(ip >> 16 & 255), (int)(ip >> 8 & 255), (int)(ip & 255), n->port);
     game_set_address(n->game, text);
 }
 

@@ -193,6 +193,9 @@ static void draw_frame() {
     xTaskNotifyGive(helper);
     draw_bands();
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+#ifdef NS_SIM
+    dump = false;
+#endif
 }
 
 // ---- Dokunma (XPT2046) -------------------------------------------------------------------------
@@ -240,7 +243,13 @@ static bool read_raw(int* x, int* y) {
     return touch.down;
 }
 
+#ifdef NS_SIM
+bool sim_touch(int* x, int* y, bool* dump); // testler/sahte_wifi.cpp
+#endif
 static bool read_touch(int* x, int* y) {
+#ifdef NS_SIM
+    return sim_touch(x, y, &dump);
+#endif
     int rx, ry;
     if (!read_raw(&rx, &ry)) return false;
     const int px = static_cast<int>(calibration.x[0] * rx + calibration.x[1] * ry + calibration.x[2]);
@@ -526,6 +535,8 @@ static void push_home() {
         esp_read_mac(mac, ESP_MAC_WIFI_STA);
         search_address(home_net, &search, joined_for, &next.ip, mac[5]);
         if (next.ip.ip.addr && memcmp(&next, &last_ip, sizeof(next)) != 0) { last_ip = next; store("ip", &last_ip, sizeof(last_ip)); } // teklif de saklanır
+        if (!home_linked) seen_code = (search.tried ? 2000 : 1000) + dhcp_step(home_net); // 1000: modeme girildi, adres bekleniyor, 2000: kendi adresini de bulamadı, 3000+neden: modem attı
+        if (heard_count > seen_heard) seen_heard = heard_count;
     }
     if (home_joined ? joined_for < 20000 : now - home_try < 11000000) return;
     if (spot_count && ++spot_at < spot_count) { join_spot(home_way); show_wifi(); return; }
@@ -541,7 +552,6 @@ static bool bad_password() {
 /** Odada kodun altında yazan açıklama */
 static const char* home_problem() {
     static char text[96];
-    if (home_joined && !home_linked) { seen_code = (search.tried ? 2000 : 1000) + dhcp_step(home_net); if (heard_count > seen_heard) seen_heard = heard_count; } // 1000: modeme girildi, adres bekleniyor, 2000: kendi adresini de bulamadı, 3000+neden: modem attı
     const int code = seen_code ? seen_code.load() : home_reason.load();
     if (own_now) snprintf(text, sizeof(text), "EV AĞI OLMADI (%d/%d/%d). TABLETİ BU AĞA BAĞLA", code, -target_rssi, seen_heard);
     else if (!use_home()) return "TABLETİ BU AĞA BAĞLA, SONRA KODU YAZ";
@@ -749,6 +759,8 @@ extern "C" void app_main() {
     bool held = true; // açılışta parmak basılıysa dokunma ayarı yeniden yapılır
     for (int i = 0, x, y; i < 8; i++) { if (!read_raw(&x, &y) && i > 2) held = false; vTaskDelay(pdMS_TO_TICKS(25)); }
     if (!load("dokunma2", &calibration, sizeof(calibration)) || held) calibrate();
+#endif
+#if !defined(NS_TEST) || defined(NS_SIM)
     if (home.mode == 0) wifi_menu(""); // ilk açılış
 #endif
 
@@ -761,7 +773,7 @@ extern "C" void app_main() {
         const uint32_t ms = static_cast<uint32_t>(now / 1000);
         int x = 0, y = 0;
         bool down = read_touch(&x, &y);
-#ifdef NS_TEST
+#if defined(NS_TEST) && !defined(NS_SIM)
         { static int n; n++; down = (n > 5 && n < 8); x = n < 700 ? 90 : 220; y = 95; if (n == 700) game_button(game, 0); }
 #endif
         game_update(game, (now - last) / 1e6f, down, x, y);
@@ -804,7 +816,7 @@ extern "C" void app_main() {
         }
 
         game_prepare(game);
-#ifdef NS_TEST
+#if defined(NS_TEST) && !defined(NS_SIM)
         { static int n; dump = ++n == 60; if (n > 100 && n % 50 == 0) lcd_clock(n % 100 ? LCD_FAST : LCD_QUIET); }
 #endif
         // Bağlanırken ekran neredeyse hiç, odada az çizilir: ekran hattı sustukça Wi-Fi daha iyi duyar
