@@ -91,7 +91,7 @@ for m in range(3):
 
 # ---- Asker, patlama, ağaç...: ortak paletli, saydam (0) resimler; sütun sütun saklanır ----
 resimler = []
-BOY = {"ASK": .5, "BEN": .625, "YER": .5, "MAN": .5, "AGA": .6, "ARA": .6} if KUCUK else {}
+BOY = {"ASK": .5, "BEN": .8, "YER": .5, "MAN": .5, "AGA": .6, "ARA": .6} if KUCUK else {}
 def resim(ad, im, w, h, parlak=1.0):
     if ad[:3] in ("ASK", "BEN", "YER"): # çekimde güneş teni beyaza patlatıyor: ten rengine döndür
         q = np.asarray(im, np.float32).copy(); ak = (q[..., :3].min(-1) > 200) & (q[..., 3] > 0)
@@ -103,7 +103,7 @@ for t in range(2):
     for k in range(5):
         for y in range(8): resim(f"ASKER_{t}_{k}_{y}", ac(f"asker_{t}_{k}_{y}"), 76, 108, 1.25 if t == 0 else 1.0)
 for t in range(2):
-    for k in range(5): resim(f"BEN_{t}_{k}", ac(f"ben_{t}_{k}"), 112, 160, 1.25 if t == 0 else 1.0)
+    for k in range(5): resim(f"BEN_{t}_{k}", ac(f"ben_{t}_{k}"), 86, 124, 1.25 if t == 0 else 1.0)
 for t in range(2):
     im = ac(f"yerde_{t}"); im = im.crop(im.getbbox()); resim(f"YERDE_{t}", im, 96, 96 * im.height // im.width, 1.2)
 for i in range(8): resim(f"MANTAR_{i}", ac(f"mantar_{i if i else 1}").crop((40, 20, 280, 320)), 96, 120)

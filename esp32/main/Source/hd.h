@@ -46,7 +46,9 @@ enum { G_GROUND, G_ROAD, G_CONCRETE };
 #define CONTAINER_H 0.82f
 #define SAND_H 0.36f
 
+/** top: 1/8 nokta; kenar noktası arkasıyla karışsın diye kesri de saklanır */
 typedef struct { SegDist dist; int16_t top, bottom; uint8_t kind : 3, tex : 5, u, shade, low; } Segment; // low: kapı ağzının yüksekliği, 1/200
+#define TOP_Y(s) (((s)->top + 7) >> 3)
 typedef struct { uint8_t count; Segment s[SEGS]; } Ray;
 typedef struct {
     uint16_t wall[FOG * 2][256]; // haritanın renkleri: uzaklığa göre sise karışır; ikinci yarı gölgeli yüz
@@ -162,7 +164,7 @@ static int fog_of(float d) { int s = (int)(d * FOG_STEP); return s > FOG - 1 ? F
 HOT static void hd_add(Ray* r, int kind, int tex, float d, float top, float bottom, float low, int u, bool side) {
     if (r->count >= SEGS || bottom <= top) return;
     Segment* s = &r->s[r->count++];
-    s->dist = TO_SEG(d); s->top = (int16_t)clampf(top, -2000, 2000); s->bottom = (int16_t)clampf(bottom, -2000, 2000);
+    s->dist = TO_SEG(d); s->top = (int16_t)(clampf(top, -2000, 2000) * 8); s->bottom = (int16_t)clampf(bottom, -2000, 2000);
     s->kind = kind & 7; s->tex = tex & 31; s->u = (uint8_t)u; s->low = (uint8_t)(low * 200); s->shade = (uint8_t)(fog_of(d) + (side ? FOG : 0));
 }
 
@@ -221,9 +223,11 @@ static void hd_prepare(Game* g, bool menu) {
     hd_load(g);
     Soldier* p = &g->s[g->me];
     // Kamera orijinaldeki gibi askerin arkasında; duvara gelince yaklaşır
-    float want = 1.55f;
-    for (float t = 0.1f; t <= 1.55f && !menu; t += 0.1f) {
-        float x = p->x - g->cam_cos * t, y = p->y - g->cam_sin * t; bool stop = false;
+    const float far = 1.125f, shoulder = 0.17f; // web: 3.6 m arkada, 0.55 m sağda (bir kare 3.2 m)
+    float want = far;
+    for (float t = 0.1f; t <= far && !menu; t += 0.1f) {
+        const float r = shoulder * t / far;
+        float x = p->x - g->cam_cos * t - g->cam_sin * r, y = p->y - g->cam_sin * t + g->cam_cos * r; bool stop = false;
         for (int i = 0; i < 4; i++) {
             char c = cell(g, (int)floorf(x + (i & 1 ? .16f : -.16f)), (int)floorf(y + (i & 2 ? .16f : -.16f)));
             stop |= solid(c) || (c == 'D' && g->door < 0.9f && !p->in_bunker);
@@ -232,10 +236,10 @@ static void hd_prepare(Game* g, bool menu) {
     }
     hd.back = want < hd.back ? want : hd.back + (want - hd.back) * 0.25f;
     if (menu) hd.back = 0;
-    g->cam_x -= g->cam_cos * hd.back; g->cam_y -= g->cam_sin * hd.back;
-    hd.eye = 0.36f + MAXF(0.2f, g->eye);
+    const float part = hd.back / far;
+    g->cam_x -= g->cam_cos * hd.back + g->cam_sin * shoulder * part; g->cam_y -= g->cam_sin * hd.back - g->cam_cos * shoulder * part;
+    hd.eye = menu ? 0.86f : 0.53f + 0.205f * part + MAXF(-0.25f, g->eye - 0.5f);
     if (g->s[g->me].in_bunker) hd.eye = MINF(hd.eye, BUNKER_H - 0.08f);
-    if (!menu && g->eye < 0.45f) hd.eye += 0.12f;
     const float turn = g->cam_a < 0 ? g->cam_a + 2 * PI : g->cam_a;
     const int w = image(R_GOK_0)->w;
     for (int x = 0; x < SCR_W; x++) {
@@ -256,7 +260,7 @@ static void hd_add_things(Game* g, bool menu) { // sınırın ardındaki ağaçl
         if (v % 5 < 2) add_vis(g, x, y, 1.25f, 1.6f + (v >> 12 & 3) * .15f, 0, VK_TREE, g->map_id);
         else if (v % 23 == 5) add_vis(g, x, y, 2.0f, 1.0f, 0, VK_CAR, v >> 5 & 1);
     }
-    if (!menu && hd.back > 0.55f && g->s[g->me].alive) add_vis(g, g->s[g->me].x, g->s[g->me].y, 0.516f, 0.7375f, g->s[g->me].z - 0.02f, VK_ME, g->me);
+    if (!menu && hd.back > 0.6f && g->s[g->me].alive) add_vis(g, g->s[g->me].x, g->s[g->me].y, 0.516f, 0.7375f, g->s[g->me].z - 0.02f, VK_ME, g->me);
 }
 
 /** Nesnenin resmi; yoksa -1 (o zaman eski, hesapla çizilen görüntü kullanılır) */
@@ -317,7 +321,8 @@ HOT static void hd_wall(const Band* b, int x, const Segment* s) {
     static const uint8_t TEX_OF[] = { R_D0_A_ALT, R_D0_B_ALT, R_D0_SIGINAK, R_D0_KAPI, R_D0_SANDIK, R_D0_KONTEYNER, R_D0_KUM };
     static const float REPEAT[] = { 1, 1, 1 / BUNKER_H, 1, 1 / 0.33f, 1 / CONTAINER_H, 1 / SAND_H };
     const Game* g = b->g; const int base = g->map_id * (R_P_HARITA1 - R_P_HARITA0);
-    const int a = MAXF(s->top, b->y0), e = MINF(s->bottom, b->y1);
+    const int soft = TOP_Y(s) * 8 - s->top, edge = TOP_Y(s) - 1; // üst kenar noktasının duvarla kaplı payı
+    const int a = MAXF(soft ? edge : edge + 1, b->y0), e = MINF(s->bottom, b->y1);
     if (a >= e) return;
     const float k = WALL_H / FROM_SEG(s->dist), rep = REPEAT[s->tex];
     int size = s->tex == W_CRATE ? DOKU / 2 : DOKU, skip = 0;
@@ -325,7 +330,8 @@ HOT static void hd_wall(const Band* b, int x, const Segment* s) {
     int u = s->u & 127; if (s->tex == W_CRATE) u = (u * 3) & 127;
     u = u * size / 128;
     const uint16_t* lut = hd.wall[s->shade];
-    uint16_t* o = b->out + (a - b->y0) * SCR_W + x;
+    uint16_t *o = b->out + (a - b->y0) * SCR_W + x, *const first = o;
+    const uint16_t behind = *o;
     // Yerden yükseklik: resimde aşağı doğru artan v
     const float ground = g->horizon + hd.eye * k;
     const float step = rep * size / k * 65536;
@@ -339,6 +345,7 @@ HOT static void hd_wall(const Band* b, int x, const Segment* s) {
             int32_t v = (int32_t)((k - (ground - floor_no * k - y - 0.5f)) * step);
             for (; y < stop; y++, o += SCR_W, v += (int32_t)step) *o = lut[t[(v >> 16) & (size - 1)]];
         }
+        if (soft && a == edge) *first = mix(g, behind, *first, soft * 2);
         return;
     }
     const uint8_t* t = pixels(TEX_OF[s->tex] + base) + skip + u * size;
@@ -346,11 +353,12 @@ HOT static void hd_wall(const Band* b, int x, const Segment* s) {
     const float bottom = s->kind == SEG_DOOR ? g->horizon + (hd.eye - s->low * 0.005f) * k : ground;
     int32_t v = (int32_t)clampf((a + 0.5f - bottom) * step, -2e9f, 2e9f);
     for (int y = a; y < e; y++, o += SCR_W, v += (int32_t)step) *o = lut[t[(v >> 16) & (size - 1)]];
+    if (soft && a == edge) *first = mix(g, behind, *first, soft * 2);
 }
 
 HOT static void hd_top(const Band* b, int x, const Segment* s) { // sandık üstü ya da sığınak tavanı: düz renk
     static const uint8_t TOP_TEX[] = { R_D0_SIGINAK, R_D0_SIGINAK, R_D0_SIGINAK, R_D0_SIGINAK, R_D0_SANDIK, R_D0_KONTEYNER, R_D0_KUM };
-    const int a = MAXF(s->top, b->y0), e = MINF(s->bottom, b->y1);
+    const int a = MAXF(TOP_Y(s), b->y0), e = MINF(s->bottom, b->y1);
     if (a >= e) return;
     uint16_t c;
     if (s->kind == SEG_CEILING) c = mix(b->g, hd.wall[s->shade][hd.roof], 0, 7);
@@ -366,7 +374,7 @@ HOT static void hd_world(const Band* b) {
     for (int y = b->y0; y < b->y1; y++) {
         uint16_t* row = b->out + (y - b->y0) * SCR_W;
         if (y >= g->horizon) { hd_floor_row(b, y, row); continue; }
-        const uint8_t* s = sky + MAXF(0, h - 1 - (g->horizon - 1 - y) / GOK_BOL) * w;
+        const uint8_t* s = sky + MAXF(0, h - 1 - (g->horizon - 1 - y) * 5 / (4 * GOK_BOL)) * w; // resim daha dar açıya göre çekildi
         for (int x = 0; x < SCR_W; x++) row[x] = hd.sky[s[hd.horizon_x[x]]];
     }
     for (int i = 0; i < MAX_FX; i++) if (g->fx[i].kind == FX_MUSHROOM) { // gökte büyüyen mantar bulutu
@@ -387,13 +395,20 @@ HOT static void hd_world(const Band* b) {
         for (int x = MAXF(0, x0); x < MINF(SCR_W, x0 + v->w); x++) {
             int from = a, to = e; const Ray* r = &hd.ray[x];
             for (int k = 0; k < r->count; k++) if (FROM_SEG(r->s[k].dist) < v->dist) { // önündeki duvarlar örter
-                if (r->s[k].kind == SEG_DOOR) from = MAXF(from, r->s[k].bottom); else to = MINF(to, r->s[k].top);
+                if (r->s[k].kind == SEG_DOOR) from = MAXF(from, r->s[k].bottom); else to = MINF(to, TOP_Y(&r->s[k]));
             }
             if (from >= to) continue;
             uint16_t* o = b->out + (from - b->y0) * SCR_W + x;
             if (m) {
                 const uint8_t* c = assets + m->offset + (x - x0) * m->w / v->w * m->h; int32_t q = (from - v->top) * sv;
-                for (int y = from; y < to; y++, o += SCR_W, q += sv) { uint8_t t = c[q >> 16]; if (t) *o = lut[t]; }
+                const int before = x > x0 ? (x - x0 - 1) * m->w / v->w * m->h : 0, after = x < x0 + v->w - 1 ? (x - x0 + 1) * m->w / v->w * m->h : 0;
+                if (v->h < 50) { for (int y = from; y < to; y++, o += SCR_W, q += sv) { uint8_t t = c[q >> 16]; if (t) *o = lut[t]; } continue; }
+                const uint8_t *l = assets + m->offset + before, *n = assets + m->offset + after; uint8_t up = 1;
+                for (int y = from; y < to; y++, o += SCR_W, q += sv) { // yakındaki resmin dış kenarı arkasıyla karışır, tırtık görünmez
+                    const int i = q >> 16; const uint8_t t = c[i];
+                    if (t) *o = !up || !l[i] || !n[i] ? mix(g, *o, lut[t], 9) : lut[t];
+                    up = t;
+                }
             } else {
                 int u = (x - x0) * 256 / v->w;
                 for (int y = from; y < to; y++, o += SCR_W) { int c = sprite_color(g, v, u, (y - v->top) * 255 / v->h); if (c) *o = g->pal[c][MINF(SHADES - 1, shade)]; }
@@ -454,6 +469,28 @@ HOT static void hd_ring(const Band* b, int cx, int cy, int r) { // yarı saydam 
         if (d <= r * r) { uint16_t* o = &b->out[(y - b->y0) * SCR_W + x]; *o = mix(b->g, *o, white, d >= (r - 2) * (r - 2) ? 11 : r < 20 ? 8 : 2); }
     }
 }
+/** Web'deki gibi yuvarlak düğme: içi yarı saydam, kenarı renkli ve yumuşak */
+HOT static void hd_button(const Band* b, int cx, int cy, int r, int edge, int fill, int k) {
+    const uint16_t line = b->g->pal[edge][0], in = b->g->pal[fill][0];
+    for (int y = MAXF(cy - r - 1, b->y0); y <= cy + r + 1 && y < b->y1; y++) for (int x = MAXF(cx - r - 1, 0); x <= cx + r + 1 && x < SCR_W; x++) {
+        const int d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+        uint16_t* o = &b->out[(y - b->y0) * SCR_W + x];
+        if (d <= (r - 3) * (r - 3)) { *o = mix(b->g, *o, in, k); continue; }
+        if (d > (r + 1) * (r + 1)) continue;
+        const float q = sqrtf((float)d), ring = clampf(1.5f - fabsf(q - (r - 1)), 0, 1); // 2 noktalık halka
+        if (q < r - 1) *o = mix(b->g, *o, in, k);
+        *o = mix(b->g, *o, line, (int)(ring * 16));
+    }
+}
+static void hd_aim(const Band* b, int cx, int cy) { // ortada nokta, çevresinde ince halka
+    const uint16_t white = b->g->pal[C_WHITE][0];
+    for (int y = MAXF(cy - 7, b->y0); y <= cy + 7 && y < b->y1; y++) for (int x = cx - 7; x <= cx + 7; x++) {
+        const float q = sqrtf((float)((x - cx) * (x - cx) + (y - cy) * (y - cy)));
+        const float k = MAXF(clampf(1.9f - q, 0, 1), clampf(1.2f - fabsf(q - 5.5f), 0, 1) * 0.75f);
+        uint16_t* o = &b->out[(y - b->y0) * SCR_W + x];
+        if (k > 0) *o = mix(b->g, *o, white, (int)(k * 16));
+    }
+}
 static void hd_menu_back(const Band* b) {
     const uint8_t *p = pixels(R_P_KAPAK), *d = pixels(R_KAPAK); const int w = image(R_KAPAK)->w, h = image(R_KAPAK)->h;
     uint16_t* o = b->out;
@@ -473,7 +510,7 @@ static void hd_minimap(const Band* b) {
     for (int y = MAXF(Y, b->y0); y < MINF(Y + MAP_N * 2, b->y1); y++) for (int x = 0; x < MAP_N * 2; x++) {
         const int i = (y - Y) / 2 * MAP_N + x / 2; const char c = g->map[(y - Y) / 2][x / 2]; uint16_t* o = b->out + (y - b->y0) * SCR_W + X + x;
         *o = hd.height[i] ? g->pal[C_CONC][0] : c == 'B' || c == 'b' || c == 'D' ? g->pal[C_YELLOW][0] : c == 'C' ? g->pal[C_CRATE][0] : c == 'K' ? g->pal[C_STEEL][0]
-            : hd.ground[i] == G_ROAD ? g->pal[C_GREY][0] : mix(g, hd.wall[0][hd.floor[0][5]], 0, 5);
+            : hd.ground[i] == G_ROAD ? g->pal[C_GREY][0] : mix(g, g->pal[C_GREEN_D][0], g->pal[C_GREY][0], 9);
     }
     frame(b, X - 2, Y - 2, MAP_N * 2 + 4, MAP_N * 2 + 4, C_BLACK);
     for (int i = 0; i < SOLDIERS; i++) if (g->s[i].alive && team_of(i) == team_of(g->me))

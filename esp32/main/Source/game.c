@@ -490,6 +490,14 @@ enum { TK_NONE, TK_STICK, TK_LOOK, TK_BUTTON, TK_FIRE };
 enum { STICK_X = 58, STICK_Y = 180, STICK_R = 46, BTN_X = 262, BTN_W = 56, BTN_H = 41, BTN_Y = 58, BTN_STEP = 45 };
 
 enum { JUMP_X = 204, JUMP_Y = 193 }; // ZIPLA, KAY düğmesinin solunda
+#ifdef HD // web'deki gibi yuvarlak düğmeler: 0 roket, 1 uçak, 2 nükleer, 3 kay, 4 zıpla, 5 ateş. Parmak için biraz daha büyük
+static const struct { int16_t x, y, r; } SPOT[6] = { { 294, 56, 20 }, { 294, 100, 20 }, { 294, 144, 20 }, { 291, 207, 27 }, { 236, 213, 23 }, { 238, 159, 28 } };
+static int spot_at(int x, int y) {
+    int best = -1, near = 1 << 20;
+    for (int i = 0; i < 6; i++) { const int dx = x - SPOT[i].x, dy = y - SPOT[i].y, r = SPOT[i].r + 5, d = dx * dx + dy * dy; if (d <= r * r && d - r * r < near) { best = i; near = d - r * r; } }
+    return best;
+}
+#endif
 enum { FIRE_X = 190, FIRE_Y = 128, FIRE_W = 64, FIRE_H = 58 }; // ATEŞ: basılı tutup kaydırınca asker döner
 #define FIRE_HOLD 0.2f // kısa dokunuş da bir mermi atar
 #define JUMP_TIME 0.62f
@@ -539,10 +547,17 @@ static void update_touch(Game* g, float dt, bool down, int x, int y) {
     bool begin = down && !g->was_down;
     if (begin) {
         g->last_x = x;
+#ifdef HD
+        const int spot = spot_at(x, y);
+        if (spot == 5) g->touch_kind = TK_FIRE;
+        else if (spot >= 0) { g->touch_kind = TK_BUTTON; press_button(g, spot); }
+        else if (x > 280 && y < 30) { g->touch_kind = TK_BUTTON; g->state = ST_PAUSE; }
+#else
         if (x >= JUMP_X && x < BTN_X - 4 && y >= JUMP_Y) { g->touch_kind = TK_BUTTON; press_button(g, 4); }
         else if (x >= BTN_X - 4 && y >= BTN_Y - 3) { g->touch_kind = TK_BUTTON; press_button(g, MINF(3, (y - BTN_Y + 3) / BTN_STEP)); }
         else if (x > 280 && y < 30) { g->touch_kind = TK_BUTTON; g->state = ST_PAUSE; }
         else if (x >= FIRE_X && x < FIRE_X + FIRE_W && y >= FIRE_Y && y < FIRE_Y + FIRE_H) g->touch_kind = TK_FIRE;
+#endif
         else if (x < 128 && y > 108) g->touch_kind = TK_STICK;
         else g->touch_kind = TK_LOOK;
     }
@@ -909,7 +924,11 @@ void game_update(Game* g, float dt, bool down, int x, int y) {
 }
 
 // ---- 3B hazırlık ---------------------------------------------------------------------------
-#define FOV 0.62f // yarım görüş açısının tanjantı
+#ifdef HD
+#define FOV 0.84f // yarım görüş açısının tanjantı; yukarı aşağı açı web'dekiyle yaklaşık aynı
+#else
+#define FOV 0.62f
+#endif
 #define WALL_H (SCR_W * 0.5f / FOV)
 
 static int shade_of(float d) { int s = (int)(d * 0.95f); return s > SHADES - 1 ? SHADES - 1 : s; }
@@ -952,7 +971,12 @@ HOT void game_prepare(Game* g) {
     g->cam_a = menu ? g->menu_angle : p->angle;
     g->cam_cos = cosf(g->cam_a); g->cam_sin = sinf(g->cam_a);
     float bob = p->moving && p->slide <= 0 && !menu ? sinf(p->walk) * 2.5f : 0;
-    g->horizon = SCR_H / 2 - 6 + (int)(bob + (rnd(g) - 0.5f) * 22 * g->shake);
+#ifdef HD
+    const int level = menu ? 6 : 15; // web'deki kamera biraz aşağı bakar
+#else
+    const int level = 6;
+#endif
+    g->horizon = SCR_H / 2 - level + (int)(bob + (rnd(g) - 0.5f) * 22 * g->shake);
 #ifdef HD
     hd_prepare(g, menu);
 #else
@@ -1244,10 +1268,14 @@ static void draw_hud(const Band* b) {
         rect(b, gx + 4, gy + 30, 18, 26, C_SKIN);
     }
 #endif
+#ifdef HD
+    if (p->alive) hd_aim(b, 160, 120);
+#else
     // Nişangah
     rect(b, 159, 106, 2, 6, C_WHITE); rect(b, 159, 116, 2, 6, C_WHITE); rect(b, 151, 113, 6, 2, C_WHITE); rect(b, 163, 113, 6, 2, C_WHITE);
-    // Üst: skor ve süre
     dim(b, 96, 0, 128, 24);
+#endif
+    // Üst: skor ve süre
     put_int(t, g->score[0]); text_c(b, 114, 5, t, 2, C_BLUE);
     put_int(t, g->score[1]); text_c(b, 206, 5, t, 2, C_RED);
     int left = (int)g->time; q = put_int(t, left / 60); *q++ = ':'; *q++ = (char)('0' + left % 60 / 10); *q++ = (char)('0' + left % 60 % 10); *q = 0;
@@ -1262,7 +1290,7 @@ static void draw_hud(const Band* b) {
     rect(b, 6, 26, 74, 9, C_BLACK); rect(b, 8, 28, 70 * MAXF(0, p->hp) / 100, 5, p->hp > 35 ? C_GREEN : C_RED);
 #endif
     // Duraklat
-    if (g->net != NET_CLIENT) { dim(b, 288, 0, 32, 26); rect(b, 298, 6, 4, 14, C_WHITE); rect(b, 306, 6, 4, 14, C_WHITE); }
+    if (g->net != NET_CLIENT) { rect(b, 297, 5, 6, 16, C_BLACK); rect(b, 305, 5, 6, 16, C_BLACK); rect(b, 298, 6, 4, 14, C_WHITE); rect(b, 306, 6, 4, 14, C_WHITE); }
     // Yön çubuğu
 #ifdef HD
     hd_ring(b, STICK_X, STICK_Y, STICK_R);
@@ -1274,17 +1302,19 @@ static void draw_hud(const Band* b) {
     // Düğmeler
     static const char* const NAME[4] = { "ROKET", "UÇAK", "NÜKLEER", "KAY" };
     static const char* const COST[3] = { "100$", "500$", "2500$" };
+#ifdef HD
+    static const uint8_t EDGE[6] = { C_ORANGE, C_GREEN, C_YELLOW, C_BLUE, C_GREEN, C_RED };
+    for (int i = 0; i < 6; i++) {
+        const int x = SPOT[i].x, y = SPOT[i].y; const bool ok = i > 2 || money >= PRICE[i], held = i == 5 && (g->touch_kind == TK_FIRE || g->key_fire);
+        hd_button(b, x, y, SPOT[i].r, held ? C_YELLOW : ok ? EDGE[i] : C_CONC2, i == 5 ? C_RED_D : C_BLACK, i == 5 ? 9 : 7);
+        text_c(b, x, i < 3 ? y - 10 : y - (i == 4 ? 5 : 8), i < 4 ? NAME[i] : i == 4 ? "ZIPLA" : "ATEŞ", i < 3 || i == 4 ? 1 : 2, ok ? C_WHITE : C_CONC2);
+        if (i < 3) text_c(b, x, y + 2, COST[i], 1, ok ? C_YELLOW : C_CONC2);
+    }
+#else
     for (int i = 0; i < 4; i++) {
         int y = BTN_Y + i * BTN_STEP; bool ok = i == 3 || money >= PRICE[i];
         dim(b, BTN_X, y, BTN_W, BTN_H);
         frame(b, BTN_X, y, BTN_W, BTN_H, ok ? (i == 0 ? C_ORANGE : i == 1 ? C_GREEN : i == 2 ? C_YELLOW : C_BLUE) : C_GREY);
-#ifdef HD
-        if (i < 3) { // düğmede bombanın kendi resmi
-            const Image* m = image(R_IKON_0 + i); hd_blit(b, R_IKON_0 + i, BTN_X + BTN_W / 2 - m->w / 2, y + 2, m->w, m->h, ok ? 0 : FOG - 3);
-            text_c(b, BTN_X + BTN_W / 2, y + 29, COST[i], 1, ok ? C_YELLOW : C_CONC2);
-            continue;
-        }
-#endif
         text_c(b, BTN_X + BTN_W / 2, y + (i == 3 ? 13 : 9), NAME[i], i == 3 ? 2 : 1, ok ? C_WHITE : C_CONC2);
         if (i < 3) text_c(b, BTN_X + BTN_W / 2, y + 23, COST[i], 1, ok ? C_YELLOW : C_CONC2);
     }
@@ -1292,6 +1322,7 @@ static void draw_hud(const Band* b) {
     text_c(b, FIRE_X + FIRE_W / 2, FIRE_Y + 22, "ATEŞ", 2, g->touch_kind == TK_FIRE || g->key_fire ? C_YELLOW : C_WHITE);
     dim(b, JUMP_X, JUMP_Y, BTN_W - 4, BTN_H); frame(b, JUMP_X, JUMP_Y, BTN_W - 4, BTN_H, C_GREEN);
     text_c(b, JUMP_X + BTN_W / 2 - 2, JUMP_Y + 17, "ZIPLA", 1, C_WHITE);
+#endif
     // Siren
     if (g->nuke > 0) {
         if (((int)(g->nuke * 3)) & 1) { rect(b, 0, 0, 320, 3, C_RED); rect(b, 0, 237, 320, 3, C_RED); rect(b, 0, 0, 3, 240, C_RED); rect(b, 317, 0, 3, 240, C_RED); }

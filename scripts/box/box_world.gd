@@ -5,7 +5,11 @@ extends Node3D
 const CELL: float = 3.2  ## Kutudaki bir karenin metre karşılığı
 const N: int = BoxMaps.SIZE
 const BUNKER_H: float = 3.5
-const STYLES: Array[String] = ["plaster", "brick", "concrete"]
+## Haritaların iki cephesi; kutunun duvar resimleri de bunlardan çekildi (tests/esp32_resim.gd)
+const FACES: Array = [
+	[["brick", Color(0.95, 0.9, 0.86)], ["plaster", Color(0.86, 0.80, 0.68)]],
+	[["plaster", Color(0.96, 0.78, 0.55)], ["plaster", Color(0.93, 0.74, 0.52)]],
+	[["brick", Color(0.82, 0.8, 0.84)], ["concrete", Color(0.72, 0.77, 0.84)]]]
 
 var map: int = 0
 var door: float = 1.0  ## 1 açık, 0 kapalı
@@ -59,7 +63,8 @@ func _ready() -> void:
 	add_child(mood)
 	mood.setup(def["mood"], def["sun"], 70.0)
 	_make_ground(def)
-	_make_buildings(def)
+	_make_roads()
+	_make_buildings()
 	_make_props()
 	_make_bunkers()
 	_make_trees(def)
@@ -84,8 +89,48 @@ func _make_ground(def: Dictionary) -> void:
 	add_child(m)
 
 
+## Haritanın ortasından geçen iki yol ve kesik çizgileri
+func _make_roads() -> void:
+	var k: MeshKit = MeshKit.new()
+	var long: float = N * CELL + 120.0
+	k.box("asphalt", Vector3(0, 0.01, 0), Vector3(CELL * 2, 0.04, long), Color(0.95, 0.94, 0.92))
+	k.box("asphalt", Vector3(0, 0.012, 0), Vector3(long, 0.04, CELL * 2), Color(0.95, 0.94, 0.92))
+	for i: int in range(-6, N + 6):
+		var c: float = (i + 0.26 - N / 2.0) * CELL
+		k.box("plain", Vector3(0, 0.02, c), Vector3(0.2, 0.04, CELL * 0.52), Color(0.9, 0.9, 0.88))
+		k.box("plain", Vector3(c, 0.02, 0), Vector3(CELL * 0.52, 0.04, 0.2), Color(0.9, 0.9, 0.88))
+	add_child(k.node())
+
+
+static func _hash(v: int) -> int:
+	v = ((v ^ 61) ^ (v >> 16)) * 9 & 0xFFFFFFFF
+	v ^= v >> 4
+	v = v * 0x27d4eb2d & 0xFFFFFFFF
+	return v ^ (v >> 15)
+
+
+## Yan yana bina kareleri tek binadır, hepsi en küçük numarayı alır. Boy ve cephe o numaradan çıkar:
+## kutudaki hd_load ile aynı hesap, böylece iki ekranda aynı binalar görünür.
+func _building_ids() -> PackedInt32Array:
+	var id: PackedInt32Array = []
+	id.resize(N * N)
+	for i: int in N * N:
+		var x: int = i % N
+		var y: int = i / N
+		if x > 0 and y > 0 and x < N - 1 and y < N - 1 and cell(x, y) in ["#", "W"]:
+			id[i] = i
+	for turn: int in 12:
+		for i: int in range(N, N * (N - 1)):
+			if id[i]:
+				for n: int in [i - 1, i + 1, i - N, i + N]:
+					if id[n] and id[n] < id[i]:
+						id[i] = id[n]
+	return id
+
+
 ## Dolu kareleri en büyük dikdörtgenlere toplar; ortası boş binaların içi de dolu sayılır.
-func _make_buildings(def: Dictionary) -> void:
+func _make_buildings() -> void:
+	var ids: PackedInt32Array = _building_ids()
 	var open: Dictionary = {}
 	var stack: Array[Vector2i] = [Vector2i(1, 1)]
 	while not stack.is_empty():
@@ -112,18 +157,21 @@ func _make_buildings(def: Dictionary) -> void:
 			for j: int in h:
 				for i: int in w:
 					used[Vector2i(x + i, y + j)] = true
-			var tint: Color = def["buildings"][n % (def["buildings"] as Array).size()][6]
-			var b: Building = Building.new().setup(Vector2(w, h) * CELL, 1 + (n * 7 + x) % (2 if map == 1 else 3), STYLES[(n + map) % 3], tint, 0.0, 40 + n)
+			var v: int = _hash(ids[y * N + x] + 7)
+			var face: Array = FACES[map][v >> 4 & 1]
+			var ruined: bool = map == 0 and (v >> 8) % 3 == 0
+			var floors: int = 1 + v % (2 if map == 1 else 3)
+			var b: Building = Building.new().setup(Vector2(w, h) * CELL, maxi(2, floors) if ruined else floors, face[0], face[1], 0.35 if ruined else 0.0, 40 + n)
 			b.position = at(x + w / 2.0, y + h / 2.0)
 			add_child(b)
 			n += 1
-	var k: MeshKit = MeshKit.new()  # haritanın çevre duvarı
-	k.ground_ao = true
-	var len: float = N * CELL
-	for s: float in [-1.0, 1.0]:
-		k.box("concrete", Vector3(0, 1.7, s * (len - CELL) / 2), Vector3(len, 3.4, CELL * 0.98), Color(0.7, 0.69, 0.66))
-		k.box("concrete", Vector3(s * (len - CELL) / 2, 1.7, 0), Vector3(CELL * 0.98, 3.4, len), Color(0.7, 0.69, 0.66))
-	add_child(k.node())
+	for i: int in N:  # haritanın çevresi kum torbası
+		for e: Array in [[i, 0, 0.0], [i, N - 1, 0.0], [0, i, PI / 2], [N - 1, i, PI / 2]]:
+			for side: float in [-0.44, 0.44]:
+				var spot: Vector2 = Vector2(e[0] + 0.5, e[1] + 0.5) + Vector2(0, side).rotated(-float(e[2]))
+				var m: MeshInstance3D = Props.place(self, "sandbags", at(spot.x, spot.y), e[2])
+				var box: AABB = m.mesh.get_aabb()
+				m.scale = Vector3(CELL * 1.02 / box.size.x, 1.15 / box.size.y, 1.0)
 
 
 func _make_props() -> void:
@@ -164,6 +212,7 @@ func _make_bunkers() -> void:
 			k.box("concrete", at(x + 0.5, y + 0.5, BUNKER_H + 0.2), Vector3(CELL, 0.4, CELL), c * 0.9)
 			if v == "B":
 				k.box("concrete", at(x + 0.5, y + 0.5, BUNKER_H / 2), Vector3(CELL, BUNKER_H, CELL), c)
+				k.box("hazard", at(x + 0.5, y + 0.5, 2.9), Vector3(CELL + 0.06, 0.34, CELL + 0.06), Color.WHITE)
 				continue
 			k.box("concrete", at(x + 0.5, y + 0.5, 0.03), Vector3(CELL, 0.06, CELL), c * 0.85)
 			if v == "D":
@@ -194,6 +243,18 @@ func _make_bunkers() -> void:
 
 
 func _make_trees(def: Dictionary) -> void:
+	for i: int in N * 4:  # sınırın hemen ardındaki ağaç ve araçlar: kutudaki hd_add_things ile aynı yerler
+		var v: int = _hash(i * 31 + map * 977)
+		var along: int = i % N
+		if along == 11 or along == 12:
+			continue
+		var out: float = 1.4 + (v >> 8 & 15) * 0.08
+		var p: Vector2 = [Vector2(along + 0.5, 1 - out), Vector2(N - 1 + out, along + 0.5), Vector2(along + 0.5, N - 1 + out), Vector2(1 - out, along + 0.5)][i / N]
+		if v % 5 < 2:
+			var t: MeshInstance3D = Props.place(self, ["tree", "palm", "snowpine"][map], at(p.x, p.y), v % 7)
+			t.scale = Vector3.ONE * (1.6 + (v >> 12 & 3) * 0.15) * CELL / t.mesh.get_aabb().size.y
+		elif v % 23 == 5:
+			Props.place(self, ["humvee", "truck"][v >> 5 & 1], at(p.x, p.y), PI / 2 * (i / N))
 	var kinds: Array = (def["wild"] as Dictionary).keys()
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = 7 + map
