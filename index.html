@@ -31,7 +31,7 @@ p{margin:0 0 12px}
 .btn:hover{filter:brightness(1.12)}
 .btn:active{transform:translateY(3px);box-shadow:0 2px 0 #0006}
 .btn:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3px}
-.play{background:var(--green)}.apk{background:var(--blue)}
+.play{background:var(--green)}.apk{background:var(--blue)}.win{background:#0b7d8f}.mac{background:#7b4fc9}.lx{background:#c2570c}.la{background:#b5326f}.esp{background:#c9302c}
 .maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:18px}
 .maps figure{margin:0;background:var(--panel);border:2px solid var(--line);border-radius:12px;overflow:hidden}
 .maps img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
@@ -59,11 +59,11 @@ a{color:var(--gold)}
 <div class="btns">
 <a class="btn play" href="oyna/">OYNA<small>Tarayıcıda, kurulum yok</small></a>
 <a class="btn apk" href="indir/NukleerSavasi.apk" download>ANDROID<small>APK, 41 MB</small></a>
-<a class="btn" href="indir/NukleerSavasi_Windows.zip" download>WINDOWS<small>ZIP, 48 MB</small></a>
-<a class="btn" href="indir/NukleerSavasi.dmg" download>MACOS<small>DMG, Apple ve Intel, 79 MB</small></a>
-<a class="btn" href="indir/NukleerSavasi_amd64.deb" download>LINUX PC<small>DEB, amd64, 33 MB</small></a>
-<a class="btn" href="indir/NukleerSavasi_arm64.deb" download>LINUX ARM<small>DEB, arm64, 31 MB</small></a>
-<a class="btn" href="esp32/">ESP32<small>Tarayıcıdan yükle</small></a>
+<a class="btn win" href="indir/NukleerSavasi_Windows.zip" download>WINDOWS<small>ZIP, 48 MB</small></a>
+<a class="btn mac" href="indir/NukleerSavasi.dmg" download>MACOS<small>DMG, Apple ve Intel, 79 MB</small></a>
+<a class="btn lx" href="indir/NukleerSavasi_amd64.deb" download>LINUX PC<small>DEB, amd64, 33 MB</small></a>
+<a class="btn la" href="indir/NukleerSavasi_arm64.deb" download>LINUX ARM<small>DEB, arm64, 31 MB</small></a>
+<a class="btn esp" href="esp32/">ESP32<small>Tarayıcıdan yükle</small></a>
 </div></div></header>
 
 <section><div class="wrap">
@@ -83,7 +83,7 @@ a{color:var(--gold)}
 <li>Herkes kodu yazıp odaya girsin, kurucu BAŞLAT'a bassın.</li>
 </ol>
 <p>En fazla 8 kişi girer, boş yerleri botlar doldurur. Site, Android, Windows, macOS ve Linux sürümleri birlikte oynar. Arkadaşının adı ve uzaklığı ekranda sarı okla görünür. Kurucu maç boyunca oyunu açık tutmalı.</p>
-<p><b>ESP32 kutusuyla:</b> Kutuda bir kez evdeki Wi-Fi ağını seç. BİRLİKTE'ye basınca ekranda 6 haneli kod çıkar. Aynı Wi-Fi'deki Android, Windows, macOS veya Linux oyununda ÇOK OYUNCULU'ya girip o kodu yaz.</p>
+<p><b>ESP32 kutusuyla:</b> Kutuda bir kez evdeki Wi-Fi ağını seç. BİRLİKTE'ye basınca ekranda 6 haneli kod çıkar. Aynı Wi-Fi'deki site, Android, Windows, macOS veya Linux oyununda ÇOK OYUNCULU'ya girip o kodu yaz. Sitede Chrome yerel ağ izni isterse izin ver.</p>
 <form action="oyna/"><input name="oda" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="KOD" aria-label="6 haneli oda kodu" autocomplete="off"><button class="btn play">ODAYA GİR</button></form>
 </div>
 <img src="resim/lobi.jpg" alt="Oda ekranı: kod, takımlar ve harita seçimi" loading="lazy">
