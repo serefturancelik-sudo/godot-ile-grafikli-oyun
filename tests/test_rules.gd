@@ -252,6 +252,20 @@ func test_touch() -> void:
 	Input.parse_input_event(d)
 	await wait(0.1)
 	check(pl.yaw < yaw0 - 0.1 and pl.touch_move == Vector2.ZERO and not pl.touch_fire, "kaydırınca bakış döner, bırakınca durur")
+	# Tarayıcıda Godot event.relative'i iki parmakta yanlış verir: kamera ona güvenmemeli
+	touch(3, Vector2(150, t.size.y - 200), true)
+	var most: float = 0.0
+	for k: int in 15:
+		var before: float = pl.yaw
+		for f: Array in [[3, Vector2(150 + k, t.size.y - 220)], [2, Vector2(864 + 4 * k, 300)]]:
+			d = InputEventScreenDrag.new()
+			d.index = f[0]
+			d.position = px(f[1])
+			d.relative = px(Vector2(-600, 250) if f[0] == 3 else Vector2(600, -250))
+			Input.parse_input_event(d)
+		await wait(0.03)
+		most = maxf(most, absf(wrapf(pl.yaw - before, -PI, PI)))
+	check(most > 0.005 and most < 0.15, "iki parmakta kamera sıçramıyor (en büyük adım %.3f)" % most)
 
 
 ## Kayma: hareket, inen kepengin altından geçiş ve başarımı.

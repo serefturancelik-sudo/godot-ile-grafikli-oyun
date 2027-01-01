@@ -117,12 +117,17 @@ int main(int argc, char** argv) {
     g = begin(0, 0); for (int i = 1; i < SOLDIERS; i++) { g->s[i].alive = false; g->s[i].respawn = 99; }
     Soldier *p = &g->s[0], *e = &g->s[5]; p->x = 10.5f; p->y = 8.5f; p->angle = 0; e->alive = true; e->hp = 100; e->x = 14.5f; e->y = 8.5f; e->think = 99;
     g->p[0].money = 5000; game_update(g, .03f, false, 0, 0); shot(g, d, "4_dusman");
-    for (int i = 0; i < 80 && e->alive; i++) game_update(g, .03f, false, 0, 0);
-    check(!e->alive && g->p[0].kills == 1, "tufekle eleme");
-    e->alive = true; e->hp = 100; e->x = 15.5f; e->y = 8.5f; p->fire_cd = 99; tap(g, 290, 75);
+    for (int i = 0; i < 20; i++) game_update(g, .03f, false, 0, 0);
+    check(e->hp >= 100, "dusmana bakinca kendiliginden ates etmez"); e->x = 14.5f; e->y = 8.5f;
+    game_update(g, .03f, true, FIRE_X + 30, FIRE_Y + 30); game_update(g, .03f, true, FIRE_X + 50, FIRE_Y + 30); check(p->angle > 0.15f, "ATES basiliyken kaydirinca doner"); p->angle = 0;
+    for (int i = 0; i < 80 && e->alive; i++) { game_update(g, .03f, true, FIRE_X + 50, FIRE_Y + 30); if (i == 4) shot(g, d, "4_ates"); }
+    check(!e->alive && g->p[0].kills == 1, "ATES dugmesiyle eleme"); game_update(g, .03f, false, 0, 0);
+    e->alive = true; e->hp = 100; e->x = 10.5f; e->y = 6.5f; for (int i = 0; i < 30; i++) game_update(g, .03f, true, FIRE_X + 50, FIRE_Y + 30); // düşman yanda
+    check(e->hp >= 100, "bakilmayan dusman vurulmaz"); game_update(g, .03f, false, 0, 0);
+    e->alive = true; e->hp = 100; e->x = 15.5f; e->y = 8.5f; e->think = 99; tap(g, 290, 75);
     for (int i = 0; i < 40 && e->alive; i++) { game_update(g, .03f, false, 0, 0); if (i == 13) shot(g, d, "8_roket"); }
     check(!e->alive && (g->save.achievements & (1 << A_BOMB)), "roketle eleme");
-    e->alive = true; e->hp = 100; e->x = 15.5f; e->y = 8.5f; p->fire_cd = 99; tap(g, 290, 120);
+    e->alive = true; e->hp = 100; e->x = 15.5f; e->y = 8.5f; tap(g, 290, 120);
     for (int i = 0; i < 80 && e->alive; i++) { e->x = 15.5f; e->y = 8.5f; game_update(g, .03f, false, 0, 0); if (i == 28) shot(g, d, "8_ucak"); }
     check(!e->alive && (g->save.achievements & (1 << A_AIR)), "ucakla eleme"); shot(g, d, "8_radyasyon");
     tap(g, 290, 165); check(g->nuke > 24, "nukleer atildi");
@@ -152,6 +157,10 @@ int main(int argc, char** argv) {
         if (t == 30) { check(c[0]->me == 4 && c[1]->me == 1, "karsi takimlar"); shot(c[0], d, "c_kirmizi"); check(dist2d(c[0]->s[4].x - g->s[4].x, c[0]->s[4].y - g->s[4].y) < .5f, "yer iki tarafta ayni"); }
         if (t == 32) { check(is_human(c[1], 0) && is_human(c[0], 4) && !is_human(c[1], 2), "arkadas taninir"); Soldier* m = &c[1]->s[0]; const Soldier old = *m; m->alive = true; m->x = c[1]->s[1].x + 3 * cosf(c[1]->s[1].angle); m->y = c[1]->s[1].y + 3 * sinf(c[1]->s[1].angle); shot(c[1], d, "d_arkadas"); m->x = c[1]->s[1].x - 3 * cosf(c[1]->s[1].angle + .6f); m->y = c[1]->s[1].y - 3 * sinf(c[1]->s[1].angle + .6f); shot(c[1], d, "d_arkadas_yan"); *m = old; }
         if (t == 101) { bool rocket = false; for (int k = 0; k < MAX_FX; k++) rocket |= g->fx[k].kind == FX_ROCKET || g->fx[k].kind == FX_BOOM; check(rocket, "uzaktaki oyuncunun roketi"); }
+        if (t == 1400) { // uzaktaki oyuncunun kısa ateş basışı kutuya ulaşır
+            for (int k = 0; k < 2; k++) { game_fire(c[0], true); game_fire(c[0], false); game_message(c[0], b); check((b[2] & 4) != 0, "ATES mesajda"); game_input(g, id[0], b, INPUT_SIZE); game_message(c[0], b); check((b[2] & 4) == 0, "ATES bir kez gider"); if (g->p[soldier_of(g, id[0])].fire_t > 0) break; }
+            check(g->p[soldier_of(g, id[0])].fire_t > 0, "ATES kutuda islenir");
+        }
         if (t == 1500) { check(c[0]->score[0] == g->score[0] || c[0]->score[0] + 1 >= g->score[0], "skor ayni"); g->p[4].money = 2500; int n = game_snapshot(g, 0, b); game_apply(c[0], b, n); if (!g->s[4].alive) { g->s[4].alive = true; g->s[4].hp = 100; c[0]->s[4].alive = true; } game_button(c[0], 2); game_message(c[0], b); game_input(g, 0, b, INPUT_SIZE); check(g->nuke > 24, "uzaktaki oyuncu nukleer atti"); }
         if (t == 2400) { check(g->ash && c[0]->ash && c[1]->ash, "patlama iki ekranda"); game_leave(g, 1); }
     }

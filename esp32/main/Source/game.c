@@ -3,7 +3,10 @@
 // Görüntü "ışın atma" (raycasting) ile çizilir: ekranın her sütunu için haritaya bir ışın atılır,
 // duvara olan uzaklık sütunun boyunu verir. ESP32'de ekran kartı olmadığı için bu yöntem seçildi.
 #include "game.h"
-#if defined(HD) && !defined(HD_KUCUK)
+#if defined(HD) && !defined(HD_KUCUK) && !defined(__wasm__)
+#define KUTU_WIFI // kutunun kendi Wi-Fi ekranı; tarayıcıdaki oyunda yoktur
+#endif
+#ifdef KUTU_WIFI
 static bool wifi_asked; // odadaki WI-FI düğmesine basıldı
 #endif
 #include "font.h"
@@ -77,7 +80,7 @@ enum { ST_MENU, ST_ACH, ST_PLAY, ST_PAUSE, ST_END, ST_LOBBY };
 enum { NET_SOLO, NET_HOST, NET_CLIENT };
 // Bir oyuncunun başına gelenler. Kutudaki oyuncuda hemen işlenir, uzaktakine ağdan gönderilir.
 enum { EV_KILL, EV_BOMB, EV_AIR, EV_STREAK, EV_DEATH, EV_HURT, EV_SIREN, EV_SHELTER, EV_FLASH };
-typedef struct { int money, kills, streak; uint16_t events; uint8_t spawn_seq; } Player;
+typedef struct { int money, kills, streak; uint16_t events; uint8_t spawn_seq;  float fire_t; } Player;
 enum { A_FIRST, A_STREAK, A_BOMB, A_AIR, A_NUKE, A_SHELTER, A_DOOR, A_WIN, A_HARD, A_MAPS };
 static const char* const ACH_NAME[ACH_COUNT] = { "İLK KAN", "5'Lİ SERİ", "BOMBACI", "HAVA DESTEĞİ", "NÜKLEER GÜÇ",
     "SIĞINAKTA", "SON SANİYE", "ZAFER", "ZOR ZAFER", "GEZGİN" };
@@ -108,7 +111,7 @@ struct Game {
    
     Player p[SOLDIERS];
     float net_x[SOLDIERS], net_y[SOLDIERS], net_a[SOLDIERS];
-    float key_f, key_s, look_t; uint8_t buttons; char address[28];
+    float key_f, key_s, look_t; bool key_fire, fire_sent; uint8_t buttons; char address[28];
     float time, field_t, flash, shake, hurt, eye, horizon_shift, menu_angle;
     // nükleer bomba
     float nuke; int nuke_owner; float door, door_reopen; bool red_nuke_done, door_slid;
@@ -483,10 +486,12 @@ static void update_fx(Game* g, float dt) {
 }
 
 // ---- Dokunma ve oyuncu ---------------------------------------------------------------------
-enum { TK_NONE, TK_STICK, TK_LOOK, TK_BUTTON };
+enum { TK_NONE, TK_STICK, TK_LOOK, TK_BUTTON, TK_FIRE };
 enum { STICK_X = 58, STICK_Y = 180, STICK_R = 46, BTN_X = 262, BTN_W = 56, BTN_H = 41, BTN_Y = 58, BTN_STEP = 45 };
 
 enum { JUMP_X = 204, JUMP_Y = 193 }; // ZIPLA, KAY düğmesinin solunda
+enum { FIRE_X = 190, FIRE_Y = 128, FIRE_W = 64, FIRE_H = 58 }; // ATEŞ: basılı tutup kaydırınca asker döner
+#define FIRE_HOLD 0.2f // kısa dokunuş da bir mermi atar
 #define JUMP_TIME 0.62f
 #define JUMP_HEIGHT 0.42f
 static const int PRICE[3] = { PRICE_SMALL, PRICE_AIR, PRICE_NUKE };
@@ -537,6 +542,7 @@ static void update_touch(Game* g, float dt, bool down, int x, int y) {
         if (x >= JUMP_X && x < BTN_X - 4 && y >= JUMP_Y) { g->touch_kind = TK_BUTTON; press_button(g, 4); }
         else if (x >= BTN_X - 4 && y >= BTN_Y - 3) { g->touch_kind = TK_BUTTON; press_button(g, MINF(3, (y - BTN_Y + 3) / BTN_STEP)); }
         else if (x > 280 && y < 30) { g->touch_kind = TK_BUTTON; g->state = ST_PAUSE; }
+        else if (x >= FIRE_X && x < FIRE_X + FIRE_W && y >= FIRE_Y && y < FIRE_Y + FIRE_H) g->touch_kind = TK_FIRE;
         else if (x < 128 && y > 108) g->touch_kind = TK_STICK;
         else g->touch_kind = TK_LOOK;
     }
@@ -550,23 +556,37 @@ static void update_touch(Game* g, float dt, bool down, int x, int y) {
     } else {
         // Ekran tek parmak algılar: düğmeye basmak için çubuk bırakılınca asker az daha koşar
         g->stick_x = 0;
-        if ((g->coast -= dt) <= 0 || g->touch_kind != TK_BUTTON) g->stick_y *= MAXF(0, 1 - dt * (g->coast > 0 ? 3 : 14));
+        if ((g->coast -= dt) <= 0 || (g->touch_kind != TK_BUTTON && g->touch_kind != TK_FIRE)) g->stick_y *= MAXF(0, 1 - dt * (g->coast > 0 ? 3 : 14));
     }
-    if (g->touch_kind == TK_LOOK) {
+    if (g->touch_kind == TK_FIRE || g->key_fire) g->p[g->me].fire_t = FIRE_HOLD;
+    if (g->touch_kind == TK_LOOK || g->touch_kind == TK_FIRE) {
         int dx = x - g->last_x;
         if (dx > -60 && dx < 60) game_turn(g, dx * 0.011f);
         g->last_x = x;
     }
 }
 
-/** Askerin baktığı düşmana kendiliğinden ateş etmesi */
+/** Oyuncu ateş ederken: nişangâha en yakın düşmanı vurur, yoksa mermi duvara gider */
 static void human_fire(Game* g, int i, float dt) {
-    Soldier* p = &g->s[i];
-    if (!p->alive || (p->fire_cd -= dt) > 0) return;
-    int e = visible_enemy(g, i, 11);
-    if (e < 0) return;
-    float dx = g->s[e].x - p->x, dy = g->s[e].y - p->y;
-    if (fabsf(wrap(atan2f(dy, dx) - p->angle)) < 0.05f + 0.28f / dist2d(dx, dy)) { p->fire_cd = 0.17f; shoot_at(g, i, e, 0.85f, 14); }
+    Soldier* p = &g->s[i]; Player* o = &g->p[i];
+    p->fire_cd = MAXF(0, p->fire_cd - dt); o->fire_t -= dt;
+    if (!p->alive || o->fire_t <= 0 || p->fire_cd > 0) return;
+    p->fire_cd = 0.17f;
+    int best = -1; float least = 1;
+    for (int j = 0; j < SOLDIERS; j++) {
+        const Soldier* e = &g->s[j]; float dx = e->x - p->x, dy = e->y - p->y, d = dist2d(dx, dy);
+        if (team_of(j) == team_of(i) || !e->alive || d > 11) continue;
+        float off = fabsf(wrap(atan2f(dy, dx) - p->angle)) / (0.05f + 0.28f / MAXF(0.3f, d)); // 1: askerin kenarı
+        if (off < least && sees(g, p->x, p->y, e->x, e->y)) { least = off; best = j; }
+    }
+    if (best >= 0) { shoot_at(g, i, best, 0.85f, 14); return; }
+    p->muzzle = 0.08f;
+    float x = p->x, y = p->y, dx = cosf(p->angle) * 0.2f, dy = sinf(p->angle) * 0.2f;
+    for (int k = 0; k < 55; k++) {
+        char c = cell(g, (int)(x + dx), (int)(y + dy));
+        if (solid(c) || (c == 'D' && g->door < 0.45f)) { add_fx(g, FX_SPARK, 0, x, y, 0.15f)->z = 0.45f; break; }
+        x += dx; y += dy;
+    }
 }
 
 /** Bu ekrandaki oyuncunun yürümesi, dönmesi, kayması */
@@ -668,7 +688,7 @@ static void menu_tap(Game* g, int x, int y) {
             break;
         case ST_END: if (hit(x, y, 30, 188, 126, 42)) { start_match(g); g->state = ST_PLAY; } else if (hit(x, y, 164, 188, 126, 42)) { start_match(g); g->state = g->net == NET_HOST ? ST_LOBBY : ST_MENU; } break;
         case ST_LOBBY:
-#if defined(HD) && !defined(HD_KUCUK)
+#ifdef KUTU_WIFI
             if (hit(x, y, 222, 0, 98, 38)) { wifi_asked = true; break; }
 #endif
             if (hit(x, y, 40, 150, 240, 34)) g->versus = !g->versus;
@@ -785,6 +805,7 @@ void game_input(Game* g, int player, const uint8_t* data, int size) {
         s->x = x; s->y = y; s->angle = wrap(clampf(a, -4, 4)); s->moving = flags & 1; s->slide = flags & 2 ? 0.25f : 0; s->z = (flags >> 4) / 32.0f;
         s->in_bunker = cell(g, (int)x, (int)y) == 'b';
     }
+    if (flags & 4) g->p[i].fire_t = FIRE_HOLD;
     for (int k = 0; k < 3; k++) if (b & (1 << k)) use_weapon(g, i, k);
     if (b & 16) g->p[i].money += 300;
     if (b & 32) g->p[i].money += 2000;
@@ -795,6 +816,7 @@ void game_set_linked(Game* g, bool linked) { g->linked = linked; if (!linked) g-
 bool game_is_playing(const Game* g) { return g->state == ST_PLAY; }
 void game_walk(Game* g, float forward, float side) { g->key_f = forward; g->key_s = side; }
 void game_button(Game* g, int b) { press_button(g, b); }
+void game_fire(Game* g, bool on) { g->key_fire = on; if (on) g->fire_sent = true; } // kısa basış da gönderilir
 
 void game_apply(Game* g, const uint8_t* data, int size) {
     In n = { data, data + size };
@@ -839,9 +861,9 @@ void game_apply(Game* g, const uint8_t* data, int size) {
 
 void game_message(Game* g, uint8_t* out) {
     const Soldier* s = &g->s[g->me]; Out o = { out };
-    w8(&o, MSG_INPUT); w8(&o, g->p[g->me].spawn_seq); w8(&o, s->moving | ((s->slide > 0) << 1) | (int)clampf(s->z * 32, 0, 15) << 4);
+    w8(&o, MSG_INPUT); w8(&o, g->p[g->me].spawn_seq); w8(&o, s->moving | ((s->slide > 0) << 1) | ((g->key_fire || g->fire_sent) << 2) | (int)clampf(s->z * 32, 0, 15) << 4);
     w16(&o, (int)(s->x * 2048)); w16(&o, (int)(s->y * 2048)); w16(&o, angle_out(s->angle)); w8(&o, g->buttons);
-    g->buttons = 0;
+    g->buttons = 0; g->fire_sent = false;
 }
 
 /** Tarayıcıdaki oyun: kutudan gelen iki durumun arasını yumuşatarak doldurur */
@@ -1265,6 +1287,8 @@ static void draw_hud(const Band* b) {
         text_c(b, BTN_X + BTN_W / 2, y + (i == 3 ? 13 : 9), NAME[i], i == 3 ? 2 : 1, ok ? C_WHITE : C_CONC2);
         if (i < 3) text_c(b, BTN_X + BTN_W / 2, y + 23, COST[i], 1, ok ? C_YELLOW : C_CONC2);
     }
+    dim(b, FIRE_X, FIRE_Y, FIRE_W, FIRE_H); frame(b, FIRE_X, FIRE_Y, FIRE_W, FIRE_H, g->touch_kind == TK_FIRE || g->key_fire ? C_YELLOW : C_RED);
+    text_c(b, FIRE_X + FIRE_W / 2, FIRE_Y + 22, "ATEŞ", 2, g->touch_kind == TK_FIRE || g->key_fire ? C_YELLOW : C_WHITE);
     dim(b, JUMP_X, JUMP_Y, BTN_W - 4, BTN_H); frame(b, JUMP_X, JUMP_Y, BTN_W - 4, BTN_H, C_GREEN);
     text_c(b, JUMP_X + BTN_W / 2 - 2, JUMP_Y + 17, "ZIPLA", 1, C_WHITE);
     // Siren
@@ -1332,7 +1356,7 @@ static void draw_menu(const Band* b) {
 #endif
 
 }
-#if defined(HD) && !defined(HD_KUCUK)
+#ifdef KUTU_WIFI
 #include "wifi_ekran.h"
 bool game_take_wifi(Game* g) { (void)g; bool v = wifi_asked; wifi_asked = false; return v; }
 #endif
@@ -1357,7 +1381,7 @@ static void draw_lobby(const Band* b) {
         return;
     }
     char code[8]; const bool ready = room_code(g->address, code);
-#if defined(HD) && !defined(HD_KUCUK)
+#ifdef KUTU_WIFI
     text_c(b, 116, 8, "BİRLİKTE", 3, C_YELLOW); button(b, 222, 4, 94, 30, "WI-FI", 2, C_BLUE_D);
     text(b, 8, 45, "AĞ:", 1, C_CONC); ascii_text(b, 34, 38, wifi_name, C_WHITE);
     if (*wifi_password) { text(b, 170, 45, "ŞİFRE:", 1, C_CONC); ascii_text(b, 216, 38, wifi_password, C_WHITE); }
@@ -1369,7 +1393,7 @@ static void draw_lobby(const Band* b) {
 #endif
     rect(b, 20, 60, 280, 36, C_PANEL); frame(b, 20, 60, 280, 36, C_YELLOW);
     put_str(put_str(t, "KOD: "), code); text_c(b, 160, ready ? 67 : 71, ready ? t : waiting, ready ? 3 : 2, ready ? C_GREEN : C_WHITE);
-#if defined(HD) && !defined(HD_KUCUK)
+#ifdef KUTU_WIFI
     if (!ready || *wifi_password) text_c(b, 160, 101, wifi_note, 1, C_YELLOW);
     else
 #endif

@@ -55,6 +55,8 @@ static func find_box(room: String, mine: PackedStringArray) -> PackedStringArray
 
 
 var _target: int = 0
+var _fire: bool = false
+var _fire_sent: bool = false
 
 var units: Array[Unit] = []
 var me: int = 0
@@ -198,12 +200,13 @@ func make_input() -> PackedByteArray:
 	p.resize(10)
 	p[0] = 0x52
 	p[1] = _seq & 255
-	p[2] = int(u.moving) | int(_slide > 0.0) << 1 | clampi(int(u.z * 32), 0, 15) << 4
+	p[2] = int(u.moving) | int(_slide > 0.0) << 1 | int(_fire or _fire_sent) << 2 | clampi(int(u.z * 32), 0, 15) << 4
 	p.encode_u16(3, int(u.x * 2048))
 	p.encode_u16(5, int(u.y * 2048))
 	p.encode_s16(7, int(wrapf(u.angle, -PI, PI) * 10000))
 	p[9] = _buttons
 	_buttons = 0
+	_fire_sent = false
 	return p
 
 
@@ -377,6 +380,12 @@ func press(b: int) -> void:
 	else:
 		_buttons |= 1 << b
 		say(["ROKET!", "UÇAK GELİYOR!", "BÜYÜK BOMBA YOLDA!"][b])
+
+
+## Ateş kutuda hesaplanır, buradan yalnız düğmenin durumu gider. Kısa basış da bir kez gönderilir.
+func fire(on: bool) -> void:
+	_fire = on
+	_fire_sent = _fire_sent or on
 
 
 func look(relative: Vector2) -> void:

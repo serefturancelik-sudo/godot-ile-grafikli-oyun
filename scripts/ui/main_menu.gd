@@ -169,7 +169,7 @@ func _make_ui() -> void:
 		b.modulate.a = 0.0
 		_slide_in(b, _left.get_child_count() * 0.06)
 	(_left.get_child(0) as Button).grab_focus()
-	var credit: Label = UiKit.label("Yapımcı: Çipil Games   ·   Sürüm 3.4", 18, Color.WHITE, 6)
+	var credit: Label = UiKit.label("Yapımcı: Çipil Games   ·   Sürüm 3.5", 18, Color.WHITE, 6)
 	_ui.add_child(credit)
 	credit.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	credit.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -380,10 +380,11 @@ func _join(room: String) -> void:
 
 ## ESP32 kutusundaki maça girer: kutu kendi ekranında, bu cihaz tam çözünürlükte aynı maçı oynar.
 func _join_box(room: String) -> void:
-	if OS.has_feature("web"):
-		_message("ESP32 KUTUSU", "Site kutuya bağlanamaz. Oyunu cihazına kur ya da kutunun ekranında yazan adresi tarayıcıda aç.")
-		return
-	var found: PackedStringArray = BoxMatch.find_box(room, IP.get_local_addresses())
+	# Tarayıcı kendi ağ adresini söylemez: ev modemlerinin kullandığı 192.168 varsayılır
+	var web: bool = OS.has_feature("web")
+	var found: PackedStringArray = BoxMatch.find_box(room, ["192.168.0.0"] if web else IP.get_local_addresses())
+	if web and not found.is_empty():  # Chrome'un yerel ağ iznini açar; WebSocket de aynı izni kullanır
+		JavaScriptBridge.eval("fetch('http://%s/',{mode:'no-cors',targetAddressSpace:'local'}).catch(()=>{})" % found[0])
 	if found.is_empty():
 		_message("WI-FI YOK", "Bu cihazı kutuyla aynı Wi-Fi ağına bağla, sonra kodu yeniden yaz.")
 		return

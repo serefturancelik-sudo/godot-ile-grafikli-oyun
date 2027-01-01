@@ -37,3 +37,4 @@ EXPORT("playing") int playing(void) { return game_is_playing(game); }
 EXPORT("walk") void walk(float forward, float side) { game_walk(game, forward, side); }
 EXPORT("turn") void turn(float angle) { game_turn(game, angle); }
 EXPORT("button") void press(int b) { game_button(game, b); }
+EXPORT("fire") void fire(int on) { game_fire(game, on); }

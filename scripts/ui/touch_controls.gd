@@ -9,6 +9,8 @@ var _move_id: int = -1
 var _look_id: int = -1
 var _fire_id: int = -1
 var _origin: Vector2
+var _fire_last: Vector2
+var _last: Vector2  # bakan parmağın son yeri
 var _knob: Vector2
 
 
@@ -42,6 +44,9 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:
 			if p.distance_to(_fire_pos()) < 68:
 				_fire_id = event.index
+				_fire_last = p
+				if _look_id < 0:
+					_last = p
 				player.touch_fire = true
 			elif p.distance_to(_jump_pos()) < 46:
 				player.touch_jump = true
@@ -55,21 +60,28 @@ func _input(event: InputEvent) -> void:
 				_knob = Vector2.ZERO
 			elif p.y > 110 and p.y < size.y - 90 and _look_id < 0:
 				_look_id = event.index
+				_last = p
 		else:
 			if event.index == _move_id:
 				_move_id = -1
 				player.touch_move = Vector2.ZERO
 			if event.index == _look_id:
 				_look_id = -1
+				_last = _fire_last
 			if event.index == _fire_id:
 				_fire_id = -1
 				player.touch_fire = false
 	elif event is InputEventScreenDrag:
+		if event.index == _fire_id:
+			_fire_last = event.position
 		if event.index == _move_id:
 			_knob = (event.position - _origin).limit_length(RADIUS)
 			player.touch_move = _knob / RADIUS
-		elif (event.index == _look_id or event.index == _fire_id) and player.alive:
-			player.look(event.relative * 2.1)
+		elif event.index == (_look_id if _look_id >= 0 else _fire_id):
+			# event.relative kullanılmaz: tarayıcıda Godot parmakları sırasına göre karıştırır, iki parmakta kamera sıçrar
+			if player.alive:
+				player.look((event.position - _last) * 2.1)
+			_last = event.position
 	queue_redraw()
 
 

@@ -9,7 +9,7 @@ canvas{position:fixed;inset:0;margin:auto;width:min(100vw,133.33vh);height:min(7
 <script>
 const not=document.getElementById('not'),c=document.getElementById('c'),ctx=c.getContext('2d'),resim=ctx.createImageData(320,240);
 const dokunmatik=matchMedia('(pointer:coarse)').matches;
-const ipucu=dokunmatik?'Sol taraf: yürü · Sağ taraf: kaydırıp bak · Düşmana bakınca kendisi ateş eder':'WASD: yürü · Fare: bak · 1 2 3: bombalar · Shift: kay · Boşluk: zıpla · Düşmana bakınca kendisi ateş eder';
+const ipucu=dokunmatik?'Sol taraf: yürü · Sağ taraf: kaydırıp bak · ATEŞ: basılı tut, kaydırınca döner':'WASD: yürü · Fare: bak · 1 2 3: bombalar · Shift: kay · Boşluk: zıpla · Sol tık: ateş';
 const bekle=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
 // Kutunun Wi-Fi'si zayıftır: dosyalar parça parça iner, kopan parça yeniden istenir, inenleri tarayıcı saklar
@@ -53,7 +53,8 @@ const yer=e=>{const r=c.getBoundingClientRect();return[(e.clientX-r.left)*320/r.
 addEventListener('pointerdown',e=>{
   const[x,y]=yer(e);
   if(e.pointerType=='touch'&&!document.fullscreenElement&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().then(()=>screen.orientation.lock('landscape')).catch(()=>{});
-  if(document.pointerLockElement)return;
+  if(document.pointerLockElement){if(e.button==0)o.fire(1);return}
+  if(o.playing()&&x>=190&&x<254&&y>=128&&y<186){o.fire(1);parmak.set(e.pointerId,{tur:'ates',x,y});return}
   if(o.playing()&&x>=204&&x<258&&y>=193&&y<238){o.button(4);return}
   if(o.playing()&&x>=258&&x<322&&y>=55&&y<238){o.button(Math.min(3,(y-55)/45|0));return}
   if(e.pointerType=='mouse'){if(c.requestPointerLock)c.requestPointerLock();return}
@@ -62,14 +63,14 @@ addEventListener('pointerdown',e=>{
 addEventListener('pointermove',e=>{
   if(document.pointerLockElement){if(Math.abs(e.movementX)<250)o.turn(e.movementX*.0032);return}
   const p=parmak.get(e.pointerId);if(!p)return;const[x,y]=yer(e);
-  if(p.tur=='bak'){o.turn((x-p.x)*.012);p.x=x}else yon=[Math.max(-1,Math.min(1,(p.sy-y)/32)),Math.max(-1,Math.min(1,(x-p.sx)/32))];
+  if(p.tur!='yuru'){o.turn((x-p.x)*.012);p.x=x}else yon=[Math.max(-1,Math.min(1,(p.sy-y)/32)),Math.max(-1,Math.min(1,(x-p.sx)/32))];
 });
-const birak=e=>{const p=parmak.get(e.pointerId);if(p&&p.tur=='yuru')yon=[0,0];parmak.delete(e.pointerId)};
+const birak=e=>{const p=parmak.get(e.pointerId);if(p&&p.tur=='yuru')yon=[0,0];if(p?p.tur=='ates':e.button==0)o.fire(0);parmak.delete(e.pointerId)};
 addEventListener('pointerup',birak);addEventListener('pointercancel',birak);addEventListener('contextmenu',e=>e.preventDefault());
 // --- klavye
 const tus={};addEventListener('keydown',e=>{if(e.repeat)return;tus[e.code]=1;
   const b={Digit1:0,Digit2:1,Digit3:2,ShiftLeft:3,KeyC:3,Space:4}[e.code];if(b!==undefined&&o.playing())o.button(b);if(e.code=='Space')e.preventDefault()});
-addEventListener('keyup',e=>tus[e.code]=0);addEventListener('blur',()=>{for(const k in tus)tus[k]=0;yon=[0,0];parmak.clear()});
+addEventListener('keyup',e=>tus[e.code]=0);addEventListener('blur',()=>{for(const k in tus)tus[k]=0;yon=[0,0];parmak.clear();o.fire(0)});
 const v=k=>tus[k]?1:0;
 // --- çizim
 const p32=new Uint32Array(resim.data.buffer);let once=performance.now();

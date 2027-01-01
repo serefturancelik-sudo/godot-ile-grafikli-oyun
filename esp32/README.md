@@ -24,10 +24,10 @@ Var olanlar: 4'e 4 maç (3 dakika), 3 harita, 3 bot zorluğu, roket (100 $), uç
 
 PC'de WASD, fare, 1-2-3 (bombalar), Shift (kay) ve Boşluk (zıpla) kullanılır.
 
-Android, Windows, macOS ve Linux'taki Godot sürümü (3.4) de aynı odaya girer: aynı Wi-Fi'de **ÇOK OYUNCULU**'ya girip kutunun 6 haneli kodunu yaz. Kod, kutunun adresinin son iki sayısıdır (192.168.1.10 → 1 x 256 + 10 → 000266); ilk iki sayıyı cihaz kendi adresinden alır. O cihaz maçı kendi çözünürlüğünde, orijinal modellerle çizer (`scripts/box/`). Denemesi: `tests/kutu_test.gd`. İnternetteki 6 haneli odalar ayrıdır.
+Android, Windows, macOS ve Linux'taki Godot sürümü (3.5) ve site (Chrome'da yerel ağ izniyle, 192.168 ile başlayan ağlarda) de aynı odaya girer: aynı Wi-Fi'de **ÇOK OYUNCULU**'ya girip kutunun 6 haneli kodunu yaz. Kod, kutunun adresinin son iki sayısıdır (192.168.1.10 → 1 x 256 + 10 → 000266); ilk iki sayıyı cihaz kendi adresinden alır. O cihaz maçı kendi çözünürlüğünde, orijinal modellerle çizer (`scripts/box/`). Denemesi: `tests/kutu_test.gd`. İnternetteki 6 haneli odalar ayrıdır.
 
 ## Kontroller (kutu)
-Ekran aynı anda tek dokunuş algılar. Bu yüzden asker düşmanı görünce kendisi ateş eder.
+Ekran aynı anda tek dokunuş algılar. **ATEŞ** düğmesini basılı tutup parmağını kaydırınca asker hem ateş eder hem döner. Asker kendiliğinden ateş etmez.
 
 - Sol alttaki çubuk: ileri, geri ve dönme
 - Boş yerde parmağını kaydır: bakış
