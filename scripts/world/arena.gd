@@ -3,8 +3,9 @@ extends Node3D
 ## Savaş alanı: iki üs, yıkık kasaba, sığınaklar ve silo.
 ## Harita MapDef tablosundan okunur; yarısı tarif edilir, diğer yarısı 180 derece döndürülür; iki takım da eşit şartta oynar.
 
-const HALF_X: float = 58.0
-const HALF_Z: float = 78.0
+const HALF_X: float = 78.0
+const HALF_Z: float = 98.0
+const CROSS: float = 74.0  ## üslerin önünden geçen yan yol
 
 ## Patlamayla kırılabilen eşya.
 class Prop:
@@ -105,9 +106,9 @@ func _make_half(side: int) -> void:
 	var s: float = 1.0 if side == 0 else -1.0
 	for b: Array in map["buildings"]:
 		_building(b[0], b[1], Vector2(b[2], b[3]), b[4], b[5], b[6], b[7 + side], side)
-	_hangar(Vector3(31 * s, 0, 62 * s), side)
+	_hangar(Vector3(31 * s, 0, 82 * s), side)
 	var bunker: Bunker = Bunker.new()
-	bunker.position = Vector3(-31 * s, 0, 63 * s)
+	bunker.position = Vector3(-31 * s, 0, 83 * s)
 	bunker.rotation.y = 0.0 if side == 0 else PI
 	add_child(bunker)
 	bunkers.append(bunker)
@@ -204,12 +205,12 @@ func _make_ground() -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var noise: FastNoiseLite = FastNoiseLite.new()
 	noise.frequency = 0.011
-	var n: int = 72
+	var n: int = 80
 	var step: float = 9.0
 	for z: int in n + 1:
 		for x: int in n + 1:
 			var p: Vector2 = Vector2(x - n / 2.0, z - n / 2.0) * step
-			var d: float = maxf(maxf(absf(p.x) - 112.0, absf(p.y) - 100.0), 0.0)
+			var d: float = maxf(maxf(absf(p.x) - 134.0, absf(p.y) - 120.0), 0.0)
 			var rise: float = smoothstep(0.0, 170.0, d)
 			var h: float = rise * (18.0 + 34.0 * (noise.get_noise_2dv(p) + 0.35))
 			st.set_uv(p)
@@ -234,31 +235,31 @@ func _make_ground() -> void:
 func _make_roads() -> void:
 	var k: MeshKit = MeshKit.new()
 	var a: Color = map["road"]
-	k.box("asphalt", Vector3(0, -0.07, 0), Vector3(11, 0.2, 164), a)
-	k.box("asphalt", Vector3(0, -0.075, 0), Vector3(190, 0.2, 11), a)
-	for z: float in [-54.0, 54.0]:
-		k.box("asphalt", Vector3(0, -0.08, z), Vector3(108, 0.2, 9), a)
-	for i: int in 26:
-		var z2: float = -75 + i * 6.0
-		if absf(z2) > 7.0 and absf(absf(z2) - 54.0) > 5.0:
+	k.box("asphalt", Vector3(0, -0.07, 0), Vector3(11, 0.2, 204), a)
+	k.box("asphalt", Vector3(0, -0.075, 0), Vector3(232, 0.2, 11), a)
+	for z: float in [-CROSS, CROSS]:
+		k.box("asphalt", Vector3(0, -0.08, z), Vector3(148, 0.2, 9), a)
+	for i: int in 33:
+		var z2: float = -96 + i * 6.0
+		if absf(z2) > 7.0 and absf(absf(z2) - CROSS) > 5.0:
 			k.box("plaster", Vector3(0, 0.0, z2), Vector3(0.2, 0.08, 2.8), Color(0.9, 0.9, 0.86))
-	for i: int in 30:
-		var x: float = -87 + i * 6.0
+	for i: int in 37:
+		var x: float = -108 + i * 6.0
 		if absf(x) > 7.0:
 			k.box("plaster", Vector3(x, 0.0, 0), Vector3(2.8, 0.08, 0.2), Color(0.9, 0.9, 0.86))
 	for s: float in [-1.0, 1.0]:
 		for t: float in [-1.0, 1.0]:
-			k.box("concrete", Vector3(s * 6.4, 0.03, t * 27.5), Vector3(1.6, 0.14, 43), Color(0.78, 0.77, 0.74), 0.03)
-			k.box("concrete", Vector3(s * 32, 0.03, t * 6.4), Vector3(50, 0.14, 1.6), Color(0.78, 0.77, 0.74), 0.03)
+			k.box("concrete", Vector3(s * 6.4, 0.03, t * 37.5), Vector3(1.6, 0.14, 63), Color(0.78, 0.77, 0.74), 0.03)
+			k.box("concrete", Vector3(s * 42, 0.03, t * 6.4), Vector3(70, 0.14, 1.6), Color(0.78, 0.77, 0.74), 0.03)
 	# Yola saçılmış moloz
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = 11
-	for i: int in 170:
+	for i: int in 250:
 		var sz: float = rng.randf_range(0.08, 0.32)
-		k.box("concrete" if i % 3 else "brick", Vector3(rng.randf_range(-50, 50), sz * 0.3, rng.randf_range(-46, 46)), Vector3(sz, sz * 0.7, sz * 1.3), Color(0.7, 0.67, 0.62), sz * 0.1, Vector3(rng.randf(), rng.randf() * 6.0, 0))
+		k.box("concrete" if i % 3 else "brick", Vector3(rng.randf_range(-70, 70), sz * 0.3, rng.randf_range(-66, 66)), Vector3(sz, sz * 0.7, sz * 1.3), Color(0.7, 0.67, 0.62), sz * 0.1, Vector3(rng.randf(), rng.randf() * 6.0, 0))
 	add_child(k.node())
-	map_rects.append([Rect2(-5.5, -78, 11, 156), Color(0.32, 0.33, 0.34)])
-	map_rects.append([Rect2(-58, -5.5, 116, 11), Color(0.32, 0.33, 0.34)])
+	map_rects.append([Rect2(-5.5, -HALF_Z, 11, HALF_Z * 2), Color(0.32, 0.33, 0.34)])
+	map_rects.append([Rect2(-HALF_X, -5.5, HALF_X * 2, 11), Color(0.32, 0.33, 0.34)])
 
 
 func _make_border() -> void:
@@ -267,9 +268,9 @@ func _make_border() -> void:
 	for s: float in [-1.0, 1.0]:
 		_solid(Vector3(s * HALF_X, 4, 0), Vector3(1, 14, HALF_Z * 2), 0.0)
 		_solid(Vector3(0, 4, s * HALF_Z), Vector3(HALF_X * 2, 14, 1), 0.0)
-		for i: int in 40:
+		for i: int in 50:
 			k.box("metal", Vector3(s * HALF_X, 1.5, -HALF_Z + i * 4.0), Vector3(0.1, 3.0, 0.1), g)
-		for i: int in 30:
+		for i: int in 40:
 			k.box("metal", Vector3(-HALF_X + i * 4.0, 1.5, s * HALF_Z), Vector3(0.1, 3.0, 0.1), g)
 		for w: int in 7:
 			k.box("metal", Vector3(s * HALF_X, 0.3 + w * 0.42, 0), Vector3(0.025, 0.025, HALF_Z * 2), g)
@@ -279,11 +280,11 @@ func _make_border() -> void:
 
 func _make_surroundings() -> void:
 	silo = Silo.new()
-	silo.position = Vector3(-86, 0, 0)
+	silo.position = Vector3(-107, 0, 0)
 	add_child(silo)
-	Props.place(self, "watertower", Vector3(82, 0, -48))
-	Props.place(self, "radar", Vector3(74, 0, 46))
-	Props.place(self, "radar", Vector3(-76, 0, -52))
+	Props.place(self, "watertower", Vector3(103, 0, -58))
+	Props.place(self, "radar", Vector3(95, 0, 56))
+	Props.place(self, "radar", Vector3(-97, 0, -62))
 	if map["far"] == "city":
 		_far_city()
 	else:
@@ -309,7 +310,7 @@ func _far_city() -> void:
 	rng.seed = 4
 	for i: int in 64:
 		var a: float = rng.randf_range(-0.9, 0.9) + (0.0 if i % 2 else PI)
-		var r: float = rng.randf_range(150, 215)
+		var r: float = rng.randf_range(178, 240)
 		var h: float = rng.randf_range(12, 46) if rng.randf() < 0.45 else rng.randf_range(7, 16)
 		var w: float = rng.randf_range(9, 17)
 		var c: Color = Color(0.62, 0.62, 0.63) * rng.randf_range(0.7, 1.1)
@@ -328,7 +329,7 @@ func _far_mesas() -> void:
 	rng.seed = 9
 	for i: int in 26:
 		var a: float = i * TAU / 26 + rng.randf_range(-0.1, 0.1)
-		var r: float = rng.randf_range(165, 225)
+		var r: float = rng.randf_range(190, 250)
 		var h: float = rng.randf_range(14, 44)
 		var w: float = rng.randf_range(12, 26)
 		var c: Color = Color(1.0, 0.62, 0.42) * rng.randf_range(0.8, 1.1)
@@ -341,10 +342,10 @@ func _scatter(kind: String, count: int, sd: int) -> void:
 	rng.seed = sd
 	var xfs: Array[Transform3D] = []
 	while xfs.size() < count:
-		var p: Vector3 = Vector3(rng.randf_range(-135, 135), 0, rng.randf_range(-125, 125))
+		var p: Vector3 = Vector3(rng.randf_range(-157, 157), 0, rng.randf_range(-145, 145))
 		if absf(p.x) < HALF_X + 4 and absf(p.z) < HALF_Z + 5:
 			continue
-		if absf(p.z) < 9 or p.distance_to(silo.position) < 27 or absf(p.x) > 112 or absf(p.z) > 100:
+		if absf(p.z) < 9 or p.distance_to(silo.position) < 27 or absf(p.x) > 134 or absf(p.z) > 120:
 			continue
 		xfs.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.6)), p))
 	_multi(kind, xfs)
@@ -366,13 +367,13 @@ func _multi(kind: String, xfs: Array[Transform3D]) -> void:
 
 
 func _make_grass() -> void:
-	var count: int = int([500, 2200, 5200][int(GameData.settings["quality"])] * float(map["grass"]))
+	var count: int = int([700, 3200, 7800][int(GameData.settings["quality"])] * float(map["grass"]))
 	_grass_mat = ShaderMaterial.new()
 	_grass_mat.shader = load("res://shaders/grass.gdshader")
 	_grass_mat.set_shader_parameter("tex", Mats.tex("tuft"))
 	_grass = make_grass_patch(count, _grass_mat, func(rng: RandomNumberGenerator) -> Vector3:
-		var p: Vector3 = Vector3(rng.randf_range(-70, 70), 0, rng.randf_range(-90, 90))
-		var on_road: bool = absf(p.x) < 7.6 or absf(p.z) < 7.6 or absf(absf(p.z) - 54.0) < 5.0
+		var p: Vector3 = Vector3(rng.randf_range(-90, 90), 0, rng.randf_range(-110, 110))
+		var on_road: bool = absf(p.x) < 7.6 or absf(p.z) < 7.6 or absf(absf(p.z) - CROSS) < 5.0
 		for r: Array in map_rects:  # bina ve sığınak içinde çim bitmesin
 			if (r[0] as Rect2).grow(0.6).has_point(Vector2(p.x, p.z)):
 				return Vector3.INF
@@ -429,7 +430,7 @@ func nearest_bunker(p: Vector3) -> Bunker:
 ## Takım doğuş noktaları (0 mavi, 1 kırmızı).
 func spawn_point(team: int, index: int) -> Vector3:
 	var s: float = 1.0 if team == 0 else -1.0
-	return Vector3((index - 2.5) * 2.4 * s, 0.05, (68.0 + (index % 2) * 2.5) * s)
+	return Vector3((index - 2.5) * 2.4 * s, 0.05, (88.0 + (index % 2) * 2.5) * s)
 
 
 ## Yarıçaptaki eşyaları kırar, binaları yıkar.

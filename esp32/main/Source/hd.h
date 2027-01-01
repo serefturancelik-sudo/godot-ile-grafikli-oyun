@@ -167,7 +167,7 @@ static void hd_load(Game* g) {
         int x = i % MAP_N, y = i / MAP_N; char c = MAPS[g->map_id][y][x];
         bool edge = x == 0 || y == 0 || x == MAP_N - 1 || y == MAP_N - 1;
         id[i] = !edge && (c == '#' || c == 'W') ? (uint16_t)i : 0;
-        hd.ground[i] = c == 'b' || c == 'D' ? G_CONCRETE : (x == 11 || x == 12 || y == 11 || y == 12) ? G_ROAD : G_GROUND;
+        hd.ground[i] = c == 'b' || c == 'D' ? G_CONCRETE : (x == MAP_MID - 1 || x == MAP_MID || y == MAP_MID - 1 || y == MAP_MID) ? G_ROAD : G_GROUND;
     }
     for (int pass = 0; pass < 12; pass++) for (int i = MAP_N; i < MAP_N * (MAP_N - 1); i++) if (id[i]) {
         const int near[4] = { i - 1, i + 1, i - MAP_N, i + MAP_N };
@@ -283,7 +283,7 @@ static void hd_add_things(Game* g, bool menu) { // sınırın ardındaki ağaçl
     if (!g->ash) for (int i = 0; i < MAP_N * 4; i++) {
         uint32_t v = hash(i * 31 + g->map_id * 977);
         int along = i % MAP_N, edge = i / MAP_N;
-        if (along == 11 || along == 12) continue; // yol açık kalır
+        if (along == MAP_MID - 1 || along == MAP_MID) continue; // yol açık kalır
         float out = 1.4f + (v >> 8 & 15) * 0.08f;
         float x = edge == 0 ? along + .5f : edge == 1 ? MAP_N - 1 + out : edge == 2 ? along + .5f : 1 - out;
         float y = edge == 0 ? 1 - out : edge == 1 ? along + .5f : edge == 2 ? MAP_N - 1 + out : along + .5f;
@@ -349,7 +349,7 @@ HOT static void hd_floor_row(const Band* b, int y, uint16_t* row) {
         const uint32_t cx = (uint32_t)px >> 16, cy = (uint32_t)py >> 16;
         int kind = G_GROUND;
         if (cx < MAP_N && cy < MAP_N) kind = hd.ground[cy * MAP_N + cx];
-        else if (cx - 11 < 2 || cy - 11 < 2) kind = G_ROAD;
+        else if (cx - (MAP_MID - 1) < 2 || cy - (MAP_MID - 1) < 2) kind = G_ROAD;
 #ifdef YUMUSAK
         if (fine) {
             const int32_t qx = px - half, qy = py - half;
@@ -363,7 +363,7 @@ HOT static void hd_floor_row(const Band* b, int y, uint16_t* row) {
             }
             const int fu = qx >> (shift - 5) & 31, fv = qy >> (shift - 5) & 31;
             uint32_t c = BLEND(BLEND(c00, c01, fu), BLEND(c10, c11, fu), fv);
-            if (kind == G_ROAD && (((uint32_t)(px - (12 << 16) + 2100) < 4200 && (py & 0xFFFF) < 34000) || ((uint32_t)(py - (12 << 16) + 2100) < 4200 && (px & 0xFFFF) < 34000))) c = wide(sw, line);
+            if (kind == G_ROAD && (((uint32_t)(px - (MAP_MID << 16) + 2100) < 4200 && (py & 0xFFFF) < 34000) || ((uint32_t)(py - (MAP_MID << 16) + 2100) < 4200 && (px & 0xFFFF) < 34000))) c = wide(sw, line);
             row[x] = narrow(sw, c);
             if (x > 1 && !(x & 1)) row[x - 1] = narrow(sw, BLEND(left, c, 16));
             left = c;
@@ -371,7 +371,7 @@ HOT static void hd_floor_row(const Band* b, int y, uint16_t* row) {
         }
 #endif
         const uint8_t c = tex[kind][(((py >> shift) & mask) << row_shift) | ((px >> shift) & mask)];
-        if (kind == G_ROAD && (((uint32_t)(px - (12 << 16) + 2100) < 4200 && (py & 0xFFFF) < 34000) || ((uint32_t)(py - (12 << 16) + 2100) < 4200 && (px & 0xFFFF) < 34000))) row[x] = line;
+        if (kind == G_ROAD && (((uint32_t)(px - (MAP_MID << 16) + 2100) < 4200 && (py & 0xFFFF) < 34000) || ((uint32_t)(py - (MAP_MID << 16) + 2100) < 4200 && (px & 0xFFFF) < 34000))) row[x] = line;
         else row[x] = (kind == G_CONCRETE ? dark : lut)[c];
     }
 }

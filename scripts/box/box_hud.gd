@@ -178,10 +178,16 @@ func _draw_wait(mid: Vector2) -> void:
 	if game.full:
 		_text(mid, "ODA DOLU", 56, UiKit.CASH)
 		_text(mid + Vector2(0, 50), "En fazla 4 kişi oynayabilir.", 26)
+	elif game.outdated:
+		_text(mid, "KUTUYU GÜNCELLE", 56, UiKit.CASH)
+		_text(mid + Vector2(0, 50), "Kutuda eski sürüm var. Siteden yeni ESP32 sürümünü yükle.", 26)
 	elif not game.linked:
+		var far: bool = BoxMatch.far_room != ""
 		_text(mid, "KUTU ARANIYOR...", 56, UiKit.CASH)
-		_text(mid + Vector2(0, 50), "Kutuda BİRLİKTE açık olsun, iki cihaz aynı Wi-Fi'de olsun." if BoxMatch.far_room == "" else "Kutuda BİRLİKTE açık olsun, UZAKTAN KOD'u kontrol et.", 26)
-		_text(mid + Vector2(0, 86), "İnternet üzerinden bağlanıyor, biraz sürebilir." if BoxMatch.far_room != "" else "Tarayıcı yerel ağa bağlanma izni isterse İZİN VER de." if _mouse.web else "Olmazsa kodu kontrol et ve mobil veriyi kapat.", 22, Color(0.8, 0.8, 0.8))
+		_text(mid + Vector2(0, 50), "Kutuda BİRLİKTE açık olsun, UZAKTAN KOD'u kontrol et." if far else "Kutuda BİRLİKTE açık olsun, iki cihaz aynı Wi-Fi'de olsun.", 26)
+		if not far:
+			_text(mid + Vector2(0, 86), "Başka yerdeysen bu kod olmaz: kutudaki UZAKTAN KOD'u yaz.", 24, Color(1.0, 0.75, 0.4))
+		_text(mid + Vector2(0, 86 if far else 120), "İnternet üzerinden bağlanıyor, biraz sürebilir." if far else "Tarayıcı yerel ağa bağlanma izni isterse İZİN VER de." if _mouse.web else "Olmazsa kodu kontrol et ve mobil veriyi kapat.", 22, Color(0.8, 0.8, 0.8))
 	elif game.state == BoxMatch.END:
 		var mine: int = game.score[0 if game.me < 4 else 1]
 		var other: int = game.score[1 if game.me < 4 else 0]
@@ -195,7 +201,7 @@ func _draw_wait(mid: Vector2) -> void:
 
 
 func _draw_map() -> void:
-	const S: float = 8.0
+	const S: float = 192.0 / BoxMaps.SIZE
 	var o: Vector2 = Vector2(18, 18)
 	draw_rect(Rect2(o - Vector2(3, 3), Vector2(1, 1) * (S * BoxMaps.SIZE + 6)), Color(0, 0, 0, 0.7))
 	for y: int in BoxMaps.SIZE:

@@ -120,8 +120,8 @@ func _change(next: State) -> void:
 ## Genelde düşman tarafına ilerler; ara sıra kanatlardan dolaşır.
 func _pick_goal() -> Vector3:
 	var s: float = 1.0 if team == 0 else -1.0
-	var lane: float = [0.0, -31.0, 31.0, 0.0, -10.0, 12.0][index % 6] + randf_range(-6, 6)
-	var ahead: float = randf_range(4.0, 34.0) if randf() < 0.75 else randf_range(-28.0, 0.0)
+	var lane: float = [0.0, -38.0, 38.0, 4.0, -18.0, 20.0][index % 6] + randf_range(-6, 6)
+	var ahead: float = randf_range(4.0, 42.0) if randf() < 0.75 else randf_range(-28.0, 0.0)
 	return Vector3(lane, 0, -ahead * s)
 
 

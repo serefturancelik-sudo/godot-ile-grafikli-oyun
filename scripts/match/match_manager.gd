@@ -354,7 +354,7 @@ func detonate() -> void:
 		if s.alive and not arena.is_sheltered(s.global_position):
 			s.take_damage(_big_bomb.max_damage, _big_by, "BÜYÜK NÜKLEER")
 	get_tree().create_timer(1.6).timeout.connect(arena.apocalypse)
-	await _cinematic(Vector3(78, 58, 112), Vector3(56, 66, 128), Vector3(0, 55, 0), 7.4)
+	await _cinematic(Vector3(92, 64, 130), Vector3(68, 72, 146), Vector3(0, 55, 0), 7.4)
 	fallout_left = _big_bomb.radiation_seconds
 	if _ash == null:
 		_ash = Fx.ash(self)

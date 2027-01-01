@@ -109,7 +109,7 @@ int main(int argc, char** argv) {
     // Kaniyla gecmek: ayakta gecemez, kayarak gecer
     for (int slide = 0; slide < 2; slide++) {
         g = begin(0, 0); for (int i = 1; i < SOLDIERS; i++) { g->s[i].alive = false; g->s[i].respawn = 99; }
-        Soldier* p = &g->s[0]; p->x = 15.7f; p->y = 10.5f; p->angle = 0; launch_nuke(g, 4); g->nuke = 1.2f; g->door = .4f;
+        Soldier* p = &g->s[0]; p->x = 22.7f; p->y = 14.5f; p->angle = 0; launch_nuke(g, 4); g->nuke = 1.2f; g->door = .4f;
         if (slide) { shot(g, d, "5_kapi"); tap(g, 290, 215); }
         for (int i = 0; i < 25; i++) { game_update(g, .03f, !slide, STICK_X, STICK_Y - 46); if (slide && i == 8) shot(g, d, "6_kayma"); }
         check(p->in_bunker == (bool)slide, slide ? "kayarak girer" : "ayakta giremez");
@@ -120,20 +120,20 @@ int main(int argc, char** argv) {
     }
     // Vurma, roket, ucak
     g = begin(0, 0); for (int i = 1; i < SOLDIERS; i++) { g->s[i].alive = false; g->s[i].respawn = 99; }
-    Soldier *p = &g->s[0], *e = &g->s[5]; p->x = 10.5f; p->y = 8.5f; p->angle = 0; e->alive = true; e->hp = 100; e->x = 14.5f; e->y = 8.5f; e->think = 99;
+    Soldier *p = &g->s[0], *e = &g->s[5]; p->x = 10.5f; p->y = 15.5f; p->angle = 0; e->alive = true; e->hp = 100; e->x = 14.5f; e->y = 15.5f; e->think = 99;
     g->p[0].money = 5000; game_update(g, .03f, false, 0, 0); shot(g, d, "4_dusman");
     for (int i = 0; i < 20; i++) game_update(g, .03f, false, 0, 0);
-    check(e->hp >= 100, "dusmana bakinca kendiliginden ates etmez"); e->x = 14.5f; e->y = 8.5f;
+    check(e->hp >= 100, "dusmana bakinca kendiliginden ates etmez"); e->x = 14.5f; e->y = 15.5f;
     game_update(g, .03f, true, FIRE_X + 30, FIRE_Y + 30); game_update(g, .03f, true, FIRE_X + 50, FIRE_Y + 30); check(p->angle > 0.15f, "ATES basiliyken kaydirinca doner"); p->angle = 0;
     for (int i = 0; i < 80 && e->alive; i++) { game_update(g, .03f, true, FIRE_X + 50, FIRE_Y + 30); if (i == 4) shot(g, d, "4_ates"); }
     check(!e->alive && g->p[0].kills == 1, "ATES dugmesiyle eleme"); game_update(g, .03f, false, 0, 0);
-    e->alive = true; e->hp = 100; e->x = 10.5f; e->y = 6.5f; for (int i = 0; i < 30; i++) game_update(g, .03f, true, FIRE_X + 50, FIRE_Y + 30); // düşman yanda
+    e->alive = true; e->hp = 100; e->x = 10.5f; e->y = 13.5f; for (int i = 0; i < 30; i++) game_update(g, .03f, true, FIRE_X + 50, FIRE_Y + 30); // düşman yanda
     check(e->hp >= 100, "bakilmayan dusman vurulmaz"); game_update(g, .03f, false, 0, 0);
-    e->alive = true; e->hp = 100; e->x = 15.5f; e->y = 8.5f; e->think = 99; tap(g, 290, 75);
+    e->alive = true; e->hp = 100; e->x = 15.5f; e->y = 15.5f; e->think = 99; tap(g, 290, 75);
     for (int i = 0; i < 40 && e->alive; i++) { game_update(g, .03f, false, 0, 0); if (i == 13) shot(g, d, "8_roket"); }
     check(!e->alive && (g->save.achievements & (1 << A_BOMB)), "roketle eleme");
-    e->alive = true; e->hp = 100; e->x = 15.5f; e->y = 8.5f; tap(g, 290, 120);
-    for (int i = 0; i < 80 && e->alive; i++) { e->x = 15.5f; e->y = 8.5f; game_update(g, .03f, false, 0, 0); if (i == 28) shot(g, d, "8_ucak"); }
+    e->alive = true; e->hp = 100; e->x = 15.5f; e->y = 15.5f; tap(g, 290, 120);
+    for (int i = 0; i < 80 && e->alive; i++) { e->x = 15.5f; e->y = 15.5f; game_update(g, .03f, false, 0, 0); if (i == 28) shot(g, d, "8_ucak"); }
     check(!e->alive && (g->save.achievements & (1 << A_AIR)), "ucakla eleme"); shot(g, d, "8_radyasyon");
     tap(g, 290, 165); check(g->nuke > 24, "nukleer atildi");
     game_destroy(g);

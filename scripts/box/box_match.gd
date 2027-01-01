@@ -71,6 +71,7 @@ var nuke: float = 0.0
 var world: BoxWorld
 var linked: bool = false
 var full: bool = false
+var outdated: bool = false  ## kutuda küçük haritalı eski sürüm var
 var message: String = ""
 var message_left: float = 0.0
 var flash: float = 0.0
@@ -161,7 +162,7 @@ func _network(delta: float) -> void:
 		_retry -= delta
 		if _retry <= 0.0:
 			_silence = 0.0
-			_retry = 4.0 if far_room == "" else 8.0
+			_retry = 4.0 if far_room == "" else 30.0
 			if not _open():
 				_socket = null
 		return
@@ -173,7 +174,7 @@ func _network(delta: float) -> void:
 				_drop()
 		WebSocketPeer.STATE_OPEN:
 			_silence += delta
-			if _silence > 6.0:
+			if _silence > (6.0 if far_room == "" else 12.0):
 				_drop()
 				return
 			while _socket and _socket.get_available_packet_count() > 0:
@@ -198,7 +199,7 @@ func _open() -> bool:
 		_socket = WebSocketPeer.new()
 		return _socket.connect_to_url("ws://%s/oda" % targets[_target % targets.size()]) == OK
 	_socket = BoxRelay.new()
-	return _socket.open(BoxRelay.servers[_target % BoxRelay.servers.size()], far_room) == OK
+	return _socket.open(far_room) == OK
 
 
 func _drop() -> void:
@@ -230,8 +231,9 @@ func make_input() -> PackedByteArray:
 
 func read_state(p: PackedByteArray) -> void:
 	var old: int = state
-	var map: int = p[2] & 15
-	if p[1] > 5 or map >= MapDef.ALL.size():
+	var map: int = (p[2] & 15) - BoxMaps.WIRE
+	outdated = map < 0
+	if p[1] > 5 or outdated or map >= MapDef.ALL.size():
 		return
 	var started: bool = p[1] == PLAY and old != PLAY and old != PAUSE
 	if map != world.map or (started and old != -1):

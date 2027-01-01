@@ -451,8 +451,7 @@ func test_host() -> void:
 	GameData.player_name = "Kurucu"
 	GameData.settings["map"] = 1
 	Net.host_room()
-	Net.code = "123456"
-	Net._connect_signal(Net.ROOM_PREFIX + "123456")
+	Net._new_code("123456")
 	check(await until(func() -> bool: return Net.players.size() == 2, 20.0), "oda kurulur, ikinci oyuncu girer")
 	check(Net.players.values().all(func(p: Dictionary) -> bool: return p["team"] == 0), "arkadaş kurucuyla aynı takımda başlar")
 	Net.set_match(2, 2)
@@ -502,7 +501,7 @@ func test_client() -> void:
 	Net.switch_team()
 	var g: MatchManager = await net_match()
 	var pl: Player = g.player
-	check(g.my_team == 1 and pl.global_position.z < -60.0 and g.soldiers[0].display_name == "Kurucu" and g.arena.map["snow"], "kırmızı üste, doğru haritada doğar")
+	check(g.my_team == 1 and pl.global_position.z < -80.0 and g.soldiers[0].display_name == "Kurucu" and g.arena.map["snow"], "kırmızı üste, doğru haritada doğar")
 	await wait(1.0)
 	key(KEY_W, true)
 	await wait(1.6)

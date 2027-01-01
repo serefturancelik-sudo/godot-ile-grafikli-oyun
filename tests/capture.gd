@@ -144,6 +144,9 @@ func run(what: String) -> void:
 			g.get_children().filter(func(n: Node) -> bool: return n is Hud)[0].visible = false
 			await wait(0.3)
 			await snap(what + "_kart")
+			g._cine.look_at_from_position(Vector3(100, 95, 125), Vector3(0, 0, 12))
+			await wait(0.2)
+			await snap(what + "_genis")
 		"match":
 			var g: MatchManager = await open("match")
 			await wait(1.2)

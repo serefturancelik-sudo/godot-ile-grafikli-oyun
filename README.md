@@ -89,7 +89,9 @@ tests/         Otomatik testler
 Oda kuran cihaz hakemdir: botları, canı, skoru ve patlamaları o hesaplar. Diğer oyuncular hareketlerini ve atışlarını ona yollar,
 saniyede 20 kez oyunun anlık görüntüsünü alır. Cihazlar WebRTC ile doğrudan birbirine bağlanır; ücretsiz
 [PeerJS](https://peerjs.com) sunucusu yalnızca 6 haneli kodla iki tarafı tanıştırır. Bu yüzden oyuncular birbirinin IP adresini görebilir.
-Bazı okul ve mobil ağlar doğrudan bağlantıya izin vermez; o zaman aynı Wi-Fi ağı kullanılmalı.
+Modemler doğrudan bağlantıya izin vermezse (farklı evler, mobil internet) katılan oyuncu 8 saniye sonra herkese
+açık bir MQTT aracı sunucusuna geçer ve oyun verisi oradan akar: `scripts/autoload/room_peer.gd`. Kurucu iki yolu da
+aynı anda dinler, RPC'ler aradaki farkı görmez. Aracı yolda gecikme biraz daha fazladır. Test: `tests/ag_testi.sh araci`.
 
 Dış 3B model, doku veya ses kullanılmadı: hepsi kodla üretildi. Dış kaynaklar: Fira Sans yazı tipi (SIL OFL, `assets/fonts`) ve webrtc-native eklentisi (MIT, `addons/webrtc`).
 

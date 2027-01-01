@@ -246,7 +246,7 @@ func _make_trees(def: Dictionary) -> void:
 	for i: int in N * 4:  # sınırın hemen ardındaki ağaç ve araçlar: kutudaki hd_add_things ile aynı yerler
 		var v: int = _hash(i * 31 + map * 977)
 		var along: int = i % N
-		if along == 11 or along == 12:
+		if along == N / 2 - 1 or along == N / 2:
 			continue
 		var out: float = 1.4 + (v >> 8 & 15) * 0.08
 		var p: Vector2 = [Vector2(along + 0.5, 1 - out), Vector2(N - 1 + out, along + 0.5), Vector2(along + 0.5, N - 1 + out), Vector2(1 - out, along + 0.5)][i / N]
@@ -260,7 +260,7 @@ func _make_trees(def: Dictionary) -> void:
 	rng.seed = 7 + map
 	for i: int in 60:
 		var a: float = rng.randf() * TAU
-		var r: float = rng.randf_range(60.0, 105.0)
+		var r: float = rng.randf_range(78.0, 125.0)
 		Props.place(self, kinds[i % kinds.size()], Vector3(cos(a) * r, 0, sin(a) * r), rng.randf() * TAU, rng.randf_range(0.9, 1.5))
 
 

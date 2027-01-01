@@ -24,7 +24,9 @@ Var olanlar: 4'e 4 maç (3 dakika), 3 harita, 3 bot zorluğu, roket (100 $), uç
 
 PC'de WASD, fare, 1-2-3 (bombalar), Shift (kay) ve Boşluk (zıpla) kullanılır.
 
-Android, Windows, macOS ve Linux'taki Godot sürümü (3.5) ve site (Chrome'da yerel ağ izniyle, 192.168 ile başlayan ağlarda) de aynı odaya girer: aynı Wi-Fi'de **ÇOK OYUNCULU**'ya girip kutunun 6 haneli kodunu yaz. Kod, kutunun adresinin son iki sayısıdır (192.168.1.10 → 1 x 256 + 10 → 000266); ilk iki sayıyı cihaz kendi adresinden alır. O cihaz maçı kendi çözünürlüğünde, orijinal modellerle çizer (`scripts/box/`). Denemesi: `tests/kutu_test.gd`. İnternetteki 6 haneli odalar ayrıdır.
+Android, Windows, macOS ve Linux'taki Godot sürümü (3.8) ve site (Chrome'da yerel ağ izniyle, 192.168 ile başlayan ağlarda) de aynı odaya girer: aynı Wi-Fi'de **ÇOK OYUNCULU**'ya girip kutunun 6 haneli kodunu yaz. Kod, kutunun adresinin son iki sayısıdır (192.168.1.10 → 1 x 256 + 10 → 000266); ilk iki sayıyı cihaz kendi adresinden alır. O cihaz maçı kendi çözünürlüğünde, orijinal modellerle çizer (`scripts/box/`). Denemesi: `tests/kutu_test.gd`. İnternetteki 6 haneli odalar ayrıdır.
+
+**Haritalar (3.8):** 32x32 kare. Ağda harita numarasına 3 eklenir; eski sürümler bu kutuya giremez, güncellenmeleri gerekir.
 
 **Görüntü (3.7):** kamera, asker, düğmeler, binaların yeri, boyu ve cephesi web sürümüyle aynıdır; iki taraf da binayı aynı hesaptan çıkarır (`hd_load` ve `scripts/box/box_world.gd`). Kutunun ekranı 320x240 nokta olduğu için 720p yalnız telefon ve bilgisayar tarafında görünür. İki görüntüyü yan yana koymak için: `tests/kutu_kiyas.tscn`.
 

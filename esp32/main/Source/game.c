@@ -792,7 +792,7 @@ static void crates_in(Game* g, uint32_t bits) {
 
 int game_snapshot(Game* g, int player, uint8_t* out) {
     Out o = { out }; int me = soldier_of(g, player); Player* p = &g->p[me];
-    w8(&o, MSG_STATE); w8(&o, g->state); w8(&o, g->map_id | (g->level << 4)); w8(&o, me);
+    w8(&o, MSG_STATE); w8(&o, g->state); w8(&o, (g->map_id + MAP_WIRE) | (g->level << 4)); w8(&o, me);
     w16(&o, (int)(MAXF(0, g->time) * 10)); w8(&o, MINF(255, g->score[0])); w8(&o, MINF(255, g->score[1]));
     w8(&o, (int)(g->nuke * 10)); w8(&o, (int)(g->door_reopen * 50)); w8(&o, g->ash);
     uint32_t crates = crates_out(g); w16(&o, (int)(crates & 0xFFFF)); w16(&o, (int)(crates >> 16));
@@ -807,7 +807,7 @@ int game_snapshot(Game* g, int player, uint8_t* out) {
         const Fx* f = &g->fx[i];
         if (f->kind == FX_NONE) continue;
         (*count)++;
-        w8(&o, i | (f->kind << 4)); w8(&o, f->owner); w16(&o, (int)(clampf(f->x, 0, 24) * 2048)); w16(&o, (int)(clampf(f->y, 0, 24) * 2048));
+        w8(&o, i | (f->kind << 4)); w8(&o, f->owner); w16(&o, (int)(clampf(f->x, 0, MAP_N - .01f) * 2048)); w16(&o, (int)(clampf(f->y, 0, MAP_N - .01f) * 2048));
         w8(&o, (int)(f->z * 80)); w8(&o, (int)clampf(f->vx * 12, -127, 127)); w8(&o, (int)clampf(f->vy * 12, -127, 127));
         w8(&o, (int)(f->t * 25)); w8(&o, (int)(f->life * 25));
     }
@@ -839,8 +839,8 @@ void game_fire(Game* g, bool on) { g->key_fire = on; if (on) g->fire_sent = true
 void game_apply(Game* g, const uint8_t* data, int size) {
     In n = { data, data + size };
     if (size < 20 + SOLDIERS * 8 || size > SNAPSHOT_MAX || r8(&n) != MSG_STATE) return;
-    int state = r8(&n), pick = r8(&n), me = r8(&n) & 7;
-    if (state > ST_LOBBY || (pick & 15) >= MAP_COUNT) return;
+    int state = r8(&n), pick = r8(&n) - MAP_WIRE, me = r8(&n) & 7;
+    if (state > ST_LOBBY || pick < 0 || (pick & 15) >= MAP_COUNT) return;
     bool started = state == ST_PLAY && g->state != ST_PLAY && g->state != ST_PAUSE, ended = state == ST_END && g->state != ST_END;
     g->me = me; g->level = pick >> 4;
     if (g->map_id != (pick & 15) || started) { g->map_id = pick & 15; start_match(g); g->p[me].spawn_seq = 0; started = true; }
@@ -1259,7 +1259,7 @@ static void draw_hud(const Band* b) {
     char t[40], *q;
 #ifdef HD
     hd_minimap(b);
-    const int top_x = 58;
+    enum { BAR_Y = 7 + MAP_N * 2 }; // can ve para mini haritanın altında
 #else
     const int top_x = 6;
     // Silah
@@ -1284,8 +1284,8 @@ static void draw_hud(const Band* b) {
     text_c(b, 160, 5, t, 2, C_WHITE);
     q = put_int(t, money); put_str(q, "$"); 
 #ifdef HD
-    text(b, top_x, 18, t, 1, C_YELLOW);
-    rect(b, top_x, 4, 34, 9, C_BLACK); rect(b, top_x + 2, 6, 30 * MAXF(0, p->hp) / 100, 5, p->hp > 35 ? C_GREEN : C_RED);
+    text(b, 4, BAR_Y + 11, t, 1, C_YELLOW);
+    rect(b, 2, BAR_Y, 68, 9, C_BLACK); rect(b, 4, BAR_Y + 2, 64 * MAXF(0, p->hp) / 100, 5, p->hp > 35 ? C_GREEN : C_RED);
 #else
     text(b, top_x, 6, t, 2, C_YELLOW);
     // Can

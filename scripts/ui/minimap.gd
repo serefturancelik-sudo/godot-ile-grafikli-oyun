@@ -2,7 +2,7 @@ class_name Minimap
 extends Control
 ## Oyuncunun yönüne göre dönen mini harita. Arena'nın dikdörtgen listesini çizer.
 
-const VIEW: float = 46.0
+const VIEW: float = 54.0
 
 var game: MatchManager
 

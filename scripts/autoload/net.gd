@@ -4,6 +4,8 @@ extends Node
 ##   1) Kurucu, eşleştirme sunucusuna "oda-123456" adıyla kaydolur.
 ##   2) Katılan, aynı adrese bağlantı teklifi (OFFER) yollar, kurucu ANSWER ile cevaplar.
 ##   3) Bağlantı kurulunca eşleştirme sunucusu aradan çıkar; oyun verisi oradan geçmez.
+##   4) Modemler doğrudan bağlantıya izin vermezse (farklı evler, mobil internet) katılan aracı sunucuya
+##      geçer: RoomPeer. Kurucu iki yolu da aynı anda dinler.
 ##
 ## Can, skor, botlar ve patlamalar yalnızca kurucuda hesaplanır. Katılanlar kendi hareketini ve
 ## atışını yollar, saniyede 20 kez gelen anlık görüntüyle (snapshot) dünyayı günceller.
@@ -13,17 +15,21 @@ signal closed(reason: String)
 
 enum Mode { SOLO, HOST, CLIENT }
 
-const VERSION: int = 3
+const VERSION: int = 4
 const MAX_PLAYERS: int = 8
 const TEAM_SIZE: int = 6
 const SITE: String = "https://serefturancelik-sudo.github.io/godot-ile-grafikli-oyun/oyna/?oda="
 const SIGNAL_URL: String = "wss://0.peerjs.com/peerjs"
 const ROOM_PREFIX: String = "nukleer-savasi-oda-"
-const ICE: Dictionary = {"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}, {"urls": ["stun:stun.cloudflare.com:3478"]}]}
+## Son satır PeerJS'in herkese açık aktarıcısı (TURN)
+const ICE: Dictionary = {"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}, {"urls": ["stun:stun.cloudflare.com:3478"]},
+	{"urls": ["turn:eu-0.turn.peerjs.com:3478", "turn:us-0.turn.peerjs.com:3478"], "username": "peerjs", "credential": "peerjsp"}]}
 const SEND_EVERY: int = 3  # fizik adımı: 60 / 3 = saniyede 20 paket
 const HEAD: int = 5
 const STRIDE: int = 9
 const LOAD_TIMEOUT: float = 25.0
+const DIRECT_TIME: float = 8.0  ## doğrudan yol bu kadar sn denenir, sonra aracıya geçilir
+const JOIN_TIME: float = 60.0  ## kurucu kodu yollamak için oyundan çıkmış olabilir, dönmesi beklenir
 
 var mode: Mode = Mode.SOLO
 var code: String = ""
@@ -36,10 +42,13 @@ var level: int = 1
 var game: MatchManager
 var playing: bool = false
 var _rtc: WebRTCMultiplayerPeer
+var _room: RoomPeer  # kurucuda hep, katılanda yalnız aracı yoldayken
+var _token: int = 0  # kopunca aynı belirteçle dönülür, yoksa sunucu kodu dolu sanır
 var _conns: Dictionary = {}  # karşı tarafın eşleştirme adı -> WebRTCPeerConnection
 var _ws: WebSocketPeer
 var _ws_id: String = ""
-var _open: bool = false
+var _host_wait: float = 0.0
+var _known: bool = false  # oda kodu bir kez ekrana çıktı, artık değişmez
 var _beat: float = 0.0
 var _retry: float = 0.0
 var _join_left: float = 0.0
@@ -53,7 +62,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
-	multiplayer.connection_failed.connect(func() -> void: _fail("Odaya bağlanılamadı. İkiniz de aynı Wi-Fi'ye bağlanıp tekrar deneyin."))
+	multiplayer.connection_failed.connect(func() -> void: _go_relay.call_deferred())
 	multiplayer.server_disconnected.connect(func() -> void: _fail("Oda kapandı: kurucu ayrıldı."))
 
 
@@ -80,13 +89,21 @@ func host_room() -> void:
 	if _rtc.create_server() != OK:
 		_fail("Çok oyunculu mod bu cihazda çalışmıyor.")
 		return
-	multiplayer.multiplayer_peer = _rtc
 	players = {1: {"name": GameData.player_name, "team": 0}}
 	_new_code()
 
 
-func _new_code() -> void:
-	code = "%06d" % randi_range(100000, 999999)
+func _new_code(room: String = "%06d" % randi_range(100000, 999999)) -> void:
+	code = room
+	if _room:  # kod doluymuş, yenisiyle baştan
+		_room.rtc = null
+		_room.close()
+		_rtc = WebRTCMultiplayerPeer.new()
+		_rtc.create_server()
+	_room = RoomPeer.make_host(code, _rtc)
+	_room.patience = 90.0
+	multiplayer.multiplayer_peer = _room
+	_token = randi()
 	_connect_signal(ROOM_PREFIX + code)
 
 
@@ -94,8 +111,12 @@ func join_room(room: String) -> void:
 	leave()
 	mode = Mode.CLIENT
 	code = room
-	_join_left = 20.0
-	_connect_signal(ROOM_PREFIX + "o-%d%d" % [randi(), randi()])
+	_join_left = JOIN_TIME
+	_token = randi()
+	if OS.get_environment("NUKE_ONLY_RELAY") != "":  # testler
+		_go_relay()
+	else:
+		_connect_signal(ROOM_PREFIX + "o-%d%d" % [randi(), randi()])
 
 
 func leave() -> void:
@@ -103,10 +124,14 @@ func leave() -> void:
 		_ws.close()
 	_ws = null
 	_ws_id = ""
-	_open = false
+	_host_wait = 0.0
+	_known = false
 	for c: WebRTCPeerConnection in _conns.values():
 		c.close()
 	_conns.clear()
+	if _room:
+		_room.close()
+	_room = null
 	if _rtc:
 		_rtc.close()
 	_rtc = null
@@ -131,12 +156,28 @@ func _fail(reason: String) -> void:
 
 func _connect_signal(id: String) -> void:
 	_ws_id = id
-	_open = false
 	_ws = WebSocketPeer.new()
 	_ws.inbound_buffer_size = 1 << 18
 	var base: String = OS.get_environment("NUKE_SIGNAL")  # testler yerel sunucu kullanır
-	if _ws.connect_to_url("%s?key=peerjs&id=%s&token=%d&version=1.5.4" % [base if base != "" else SIGNAL_URL, id, randi()]) != OK:
-		_fail("Eşleştirme sunucusuna ulaşılamadı.")
+	if _ws.connect_to_url("%s?key=peerjs&id=%s&token=%d&version=1.5.4" % [base if base != "" else SIGNAL_URL, id, _token]) != OK:
+		_ws = null
+
+
+## Doğrudan yol olmadı: aynı kodla aracı sunucudan dene.
+func _go_relay() -> void:
+	if mode != Mode.CLIENT or _room or not players.is_empty():
+		return
+	if _ws:
+		_ws.close()
+	_ws = null
+	for c: WebRTCPeerConnection in _conns.values():
+		c.close()
+	_conns.clear()
+	_room = RoomPeer.make_client(code)
+	multiplayer.multiplayer_peer = _room
+	if _rtc:
+		_rtc.close()
+	_rtc = null
 
 
 ## Mesajlar PeerJS biçimindedir; sunucu başka biçimi kabul etmez.
@@ -149,10 +190,24 @@ func _signal(type: String, dst: String, payload: Dictionary = {}) -> void:
 
 
 func _process(delta: float) -> void:
+	if _room:
+		_room.tick(delta)
+		if _room == null:
+			return
+		if mode == Mode.HOST and not _known:  # eşleştirme sunucusu cevap vermiyorsa aracı sunucu da yeter
+			_host_wait += minf(delta, 0.25)
+			if _host_wait > 5.0 and _room.relay_ready():
+				_known = true
+				lobby_changed.emit()
+			elif _host_wait > 20.0:
+				_fail("İnternete ulaşılamadı. Bağlantını kontrol et.")
+				return
 	if mode == Mode.CLIENT and _join_left > 0.0:
-		_join_left -= delta
+		_join_left -= minf(delta, 0.25)
+		if _join_left < JOIN_TIME - DIRECT_TIME:
+			_go_relay()
 		if _join_left <= 0.0:
-			_fail("Odaya bağlanılamadı. Oda dolu olabilir; değilse aynı Wi-Fi'ye bağlanıp tekrar deneyin.")
+			_fail("Odaya bağlanılamadı. Kodu kontrol et; odayı kuran arkadaşın oyunu ekranda açık tutmalı.")
 			return
 	if _load_left > 0.0:
 		_load_left -= delta
@@ -178,8 +233,9 @@ func _process(delta: float) -> void:
 					_on_signal(m)
 		WebSocketPeer.STATE_CLOSED:
 			_ws = null
-			if not _open and players.size() < 2:
-				_fail("Eşleştirme sunucusuna ulaşılamadı. İnternetini kontrol et.")
+			_go_relay()  # katılan: aracıdan dene. Kurucu: 5 sn sonra aynı kodla yeniden kaydolur
+			if mode == Mode.HOST and _retry <= 0.0:
+				_retry = 1.0
 
 
 func _on_signal(m: Dictionary) -> void:
@@ -187,12 +243,12 @@ func _on_signal(m: Dictionary) -> void:
 	var p: Dictionary = m["payload"] if m.get("payload") is Dictionary else {}
 	match str(m.get("type", "")):
 		"OPEN":
-			_open = true
+			_known = true
 			if mode == Mode.CLIENT:
 				_offer()
 			lobby_changed.emit()
 		"ID-TAKEN":
-			if mode == Mode.HOST and players.size() == 1 and not _open:
+			if mode == Mode.HOST and players.size() == 1 and not _known:
 				_new_code()
 		"OFFER":
 			if mode == Mode.HOST:
@@ -206,7 +262,7 @@ func _on_signal(m: Dictionary) -> void:
 				(_conns[src] as WebRTCPeerConnection).add_ice_candidate(str(c.get("sdpMid", "")), int(c.get("sdpMLineIndex", 0)), str(c.get("candidate", "")))
 		"EXPIRE":
 			if mode == Mode.CLIENT and players.is_empty():
-				_fail("Bu kodla açık bir oda yok. Kod yanlış olabilir ya da maç başlamıştır.")
+				_go_relay()  # kurucunun kaydı düşmüş olabilir, aracıda bekliyor olabilir
 
 
 func _sdp(p: Dictionary) -> String:
@@ -245,7 +301,7 @@ func _offer() -> void:
 
 func _answer(src: String, p: Dictionary) -> void:
 	var peer: int = int(str(p.get("connectionId", "")).trim_prefix("dc_"))
-	if playing or players.size() >= MAX_PLAYERS or peer < 2 or _conns.has(src) or _rtc.has_peer(peer):
+	if _rtc == null or playing or players.size() >= MAX_PLAYERS or peer < 2 or _conns.has(src) or _rtc.has_peer(peer):
 		return
 	var c: WebRTCPeerConnection = _connection(src, peer)
 	if c:
@@ -317,7 +373,6 @@ func _lobby(p: Dictionary, p_map: int, p_level: int) -> void:
 	level = p_level
 	_join_left = 0.0
 	if _ws:  # bağlandık, eşleştirme sunucusuna artık gerek yok
-		_open = true
 		_ws.close()
 		_ws = null
 	lobby_changed.emit()
@@ -385,6 +440,8 @@ func _start(p_roster: Array, p_map: int, p_level: int) -> void:
 	map = p_map
 	level = p_level
 	playing = true
+	if _room:
+		_room.patience = RoomPeer.SILENCE
 	_begun = false
 	_loaded.clear()
 	if _ws:  # maç sürerken odaya girilemez
@@ -435,6 +492,8 @@ func _begin() -> void:
 
 func match_over() -> void:
 	playing = false
+	if _room:
+		_room.patience = 90.0
 
 
 func _in_game() -> bool:
