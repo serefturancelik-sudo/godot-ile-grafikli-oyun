@@ -496,8 +496,9 @@ static void push_home() {
         }
         return;
     }
-    if (home_joined && !own_ip_tried && static_cast<uint32_t>(now / 1000) - home_joined_ms > 5000) {
+    if (home_joined && !own_ip_tried && static_cast<uint32_t>(now / 1000) - home_joined_ms > (dhcp_step(home_net) == 1 ? 3000u : 5000u)) {
         own_ip_tried = true;
+        if ((own_ip_used = take_offer(home_net))) return;
         static constexpr uint32_t GATEWAYS[] = { ESP_IP4TOADDR(192, 168, 1, 1), ESP_IP4TOADDR(192, 168, 0, 1), ESP_IP4TOADDR(192, 168, 2, 1), ESP_IP4TOADDR(192, 168, 100, 1), ESP_IP4TOADDR(192, 168, 8, 1), ESP_IP4TOADDR(192, 168, 1, 254) };
         uint8_t mac[6] = {};
         esp_read_mac(mac, ESP_MAC_WIFI_STA);
