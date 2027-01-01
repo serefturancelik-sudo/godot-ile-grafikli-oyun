@@ -15,7 +15,7 @@ p{margin:0;max-width:60ch}
 <p id="msg">Yükleniyor...</p><p>Bilgisayar: WASD, fare, 1-4 silah, B mağaza. Telefon: yan çevir, sol çubukla yürü.</p></div>
 <script src="index.js"></script><script>
 {
-const PARTS=["motor0.bin", "motor1.bin"],TOTAL=50943744,real=window.fetch.bind(window),$=id=>document.getElementById(id);
+const PARTS=["motor0.bin", "motor1.bin"],TOTAL=50955928,real=window.fetch.bind(window),$=id=>document.getElementById(id);
 // Motor dosyası parçalar hâlinde sunulur; burada tek akışta birleştirilir.
 window.fetch=(u,o)=>{
   if(!String(u.url||u).endsWith('index.wasm'))return real(u,o);
@@ -25,6 +25,6 @@ window.fetch=(u,o)=>{
 const fail=e=>{$('msg').textContent='Oyun başlatılamadı: '+(e&&e.message||e)};
 const missing=Engine.getMissingFeatures({threads:false});
 if(missing.length)fail('tarayıcında eksik özellik var ('+missing.join(', ')+')');
-else new Engine({"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": true, "fileSizes": {"index.pck": 12909464, "index.wasm": 38034280}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4}).startGame({onProgress:n=>{const k=Math.min(100,Math.round(n/TOTAL*100));document.querySelector('#bar i').style.width=k+'%';$('msg').textContent=k<100?'Yükleniyor... %'+k:'Savaş alanı kuruluyor...'}}).then(()=>$('load').remove(),fail);
+else new Engine({"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": false, "executable": "index", "experimentalVK": true, "fileSizes": {"index.pck": 12921648, "index.wasm": 38034280}, "focusCanvas": true, "gdextensionLibs": [], "godotPoolSize": 4}).startGame({onProgress:n=>{const k=Math.min(100,Math.round(n/TOTAL*100));document.querySelector('#bar i').style.width=k+'%';$('msg').textContent=k<100?'Yükleniyor... %'+k:'Savaş alanı kuruluyor...'}}).then(()=>$('load').remove(),fail);
 }
 </script></body></html>
