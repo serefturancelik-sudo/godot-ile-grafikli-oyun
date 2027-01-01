@@ -33,13 +33,19 @@ func _ready() -> void:
 	Engine.max_fps = 60
 	var a: PackedStringArray = OS.get_cmdline_user_args()
 	BoxMatch.targets = ["127.0.0.2", a[0]]  # ilki yanlış adres: sıradakine geçmeli
+	if BoxRelay.is_far_code(a[0]):  # uzaktan kod: bilgisayardaki MQTT sunucusu üzerinden
+		BoxMatch.far_room = a[0]
+		BoxRelay.servers = ["ws://127.0.0.1:9/mqtt", "ws://127.0.0.1:9001/mqtt"]
+	check(BoxRelay.is_far_code("065536") and BoxRelay.is_far_code("099999") and not BoxRelay.is_far_code("065535") and not BoxRelay.is_far_code("100000"), "uzaktan kod ayirt ediliyor")
 	var mine: PackedStringArray = ["127.0.0.1", "fe80:0:0:0:1:2:3:4", "100.70.1.2", "192.168.1.35", "10.20.3.4"]
 	check(BoxMatch.find_box("000266", mine) == PackedStringArray(["192.168.1.10", "10.20.1.10"]), "koddan adres bulundu")
 	check(BoxMatch.find_box("001025", ["192.168.4.2"]) == PackedStringArray(["192.168.4.1"]), "kutunun kendi agi")
 	check(BoxMatch.is_box_code("065535") and not BoxMatch.is_box_code("100000"), "internet kodu kutu sanilmiyor")
 	var g: BoxMatch = (load("res://scenes/box.tscn") as PackedScene).instantiate()
 	add_child(g)
-	check(await until(func() -> bool: return g.linked, 8.0), "kutuya baglandi")
+	check(await until(func() -> bool: return g.linked, 14.0), "kutuya baglandi")
+	await get_tree().create_timer(7.0).timeout
+	check(g.linked, "oda ekraninda beklerken atilmadi")
 	await shot(a[1] + "/k_oda.png")
 	FileAccess.open(a[1] + "/k.go", FileAccess.WRITE).store_string("1")
 	check(await until(func() -> bool: return g.state == BoxMatch.PLAY, 8.0), "mac basladi")

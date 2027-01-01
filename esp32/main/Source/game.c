@@ -111,7 +111,7 @@ struct Game {
    
     Player p[SOLDIERS];
     float net_x[SOLDIERS], net_y[SOLDIERS], net_a[SOLDIERS];
-    float key_f, key_s, look_t; bool key_fire, fire_sent; uint8_t buttons; char address[28];
+    float key_f, key_s, look_t; bool key_fire, fire_sent; uint8_t buttons; char address[28], far_code[8];
     float time, field_t, flash, shake, hurt, eye, horizon_shift, menu_angle;
     // nükleer bomba
     float nuke; int nuke_owner; float door, door_reopen; bool red_nuke_done, door_slid;
@@ -750,6 +750,7 @@ static float angle_in(int v) { return (int16_t)v / 10000.0f; }
 
 bool game_is_host(const Game* g) { return g->net == NET_HOST; }
 void game_set_address(Game* g, const char* a) { int i = 0; while (a[i] && i < (int)sizeof(g->address) - 1) { g->address[i] = a[i]; i++; } g->address[i] = 0; }
+void game_set_far_code(Game* g, const char* c) { int i = 0; while (c[i] && i < 7) { g->far_code[i] = c[i]; i++; } g->far_code[i] = 0; }
 int game_join(Game* g) {
     for (int k = 0; k < MAX_REMOTE; k++) if (!g->joined[k]) {
         g->joined[k] = true;
@@ -1391,13 +1392,27 @@ static void draw_lobby(const Band* b) {
     text_c(b, 160, 42, "AYNI WI-FI'DEKİ OYUNA BU KODU YAZ:", 1, C_WHITE);
     const char* waiting = "WI-FI BAĞLI DEĞİL";
 #endif
-    rect(b, 20, 60, 280, 36, C_PANEL); frame(b, 20, 60, 280, 36, C_YELLOW);
-    put_str(put_str(t, "KOD: "), code); text_c(b, 160, ready ? 67 : 71, ready ? t : waiting, ready ? 3 : 2, ready ? C_GREEN : C_WHITE);
+#ifdef HD
+#ifdef KUTU_WIFI
+    const bool far = ready && !*wifi_password; // kutunun kendi ağında internet yok
+#else
+    const bool far = ready;
+#endif
+    if (far) {
+        rect(b, 8, 56, 148, 42, C_PANEL); frame(b, 8, 56, 148, 42, C_YELLOW); text_c(b, 82, 60, "AYNI WI-FI KODU", 1, C_WHITE); text_c(b, 82, 72, code, 3, C_GREEN);
+        rect(b, 164, 56, 148, 42, C_PANEL); frame(b, 164, 56, 148, 42, C_BLUE); text_c(b, 238, 60, "UZAKTAN KOD", 1, C_WHITE);
+        if (*g->far_code) text_c(b, 238, 72, g->far_code, 3, C_GREEN); else text_c(b, 238, 78, "İNTERNET ARANIYOR", 1, C_YELLOW);
+    } else
+#endif
+    {
+        rect(b, 20, 60, 280, 36, C_PANEL); frame(b, 20, 60, 280, 36, C_YELLOW);
+        put_str(put_str(t, "KOD: "), code); text_c(b, 160, ready ? 67 : 71, ready ? t : waiting, ready ? 3 : 2, ready ? C_GREEN : C_WHITE);
+    }
 #ifdef KUTU_WIFI
     if (!ready || *wifi_password) text_c(b, 160, 101, wifi_note, 1, C_YELLOW);
     else
 #endif
-    if (ready) { put_str(put_str(t, "TARAYICIDAN: "), g->address); text_c(b, 160, 101, t, 1, C_WHITE); }
+    if (ready) { put_str(put_str(t, "TARAYICIDAN: "), g->address); text_c(b, 160, 102, t, 1, C_WHITE); }
     put_str(put_int(put_str(t, "OYUNCU: "), n), "/4  (GERİSİ BOT)"); text_c(b, 160, 122, t, 2, C_WHITE);
     rect(b, 40, 150, 240, 34, C_PANEL); frame(b, 40, 150, 240, 34, g->versus ? C_RED : C_BLUE);
     text_c(b, 160, 160, g->versus ? "KARŞI KARŞIYA" : "AYNI TAKIM", 2, C_WHITE);

@@ -3,7 +3,7 @@
     NS_TEST=1 NS_SIM=1 ile derlenmiş 4 MB görüntü (CONFIG_ETH_USE_OPENETH=y):
     unshare -n python3 kutu_sim.py qemu-system-xtensa kutu.bin cikti_klasoru senaryo
 
-Modem davranışları: normal, onaysiz (adres teklif eder, onay vermez), sessiz (DHCP'ye hiç cevap vermez), yok (çıt çıkmaz)
+uzak* senaryoları mosquitto ister. Modem davranışları: normal, onaysiz (adres teklif eder, onay vermez), sessiz (DHCP'ye hiç cevap vermez), yok (çıt çıkmaz)
 """
 import fcntl, http.client, os, re, shutil, socket, struct, subprocess, sys, threading, time
 
@@ -43,6 +43,30 @@ class Lan:
         fcntl.ioctl(s, 0x8916, r(a)); fcntl.ioctl(s, 0x891C, r("255.255.255.0"))
         for d in (DEV, "lo"): fcntl.ioctl(s, 0x8914, struct.pack("16sH14s", d.encode(), 0x43, bytes(14)))
 
+    def internet(self):
+        """modemin kendisi: 192.168.1.1 adresi, ad sunucusu ve broker.hivemq.com yerine geçen MQTT sunucusu"""
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        for a in ("192.168.1.1",): fcntl.ioctl(s, 0x8916, struct.pack("16sH2s4s8s", (DEV + ":1").encode(), socket.AF_INET, b"\0\0", ip(a), bytes(8)))
+        d = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); d.bind(("192.168.1.1", 53)); self.names = 0
+        def names():
+            while True:
+                q, who = d.recvfrom(600); self.names += 1
+                d.sendto(q[:2] + b"\x81\x80\0\1\0\1\0\0\0\0" + q[12:] + b"\xc0\x0c\0\1\0\1\0\0\0\x3c\0\4" + ip("192.168.1.1"), who)
+        threading.Thread(target=names, daemon=True).start()
+        self.relay()
+
+    def relay(self):
+        here = os.path.dirname(os.path.abspath(__file__)); self.mqtt_log = f"{OUT}/{NAME}_mqtt.log"
+        self.mqtt = subprocess.Popen(["mosquitto", "-c", here + "/mqtt.conf"], stdout=open(self.mqtt_log, "a"), stderr=subprocess.STDOUT)
+
+    def far_code(self, seconds):
+        """kutunun MQTT sunucusunda açtığı odanın kodu"""
+        end = time.time() + seconds
+        while time.time() < end:
+            m = re.findall(r"nuksav/1/(\d{6})/k", open(self.mqtt_log).read())
+            if m: return m[-1]
+            self.chatter(); time.sleep(.3)
+
     def to_box(self):
         while True:
             f = os.read(self.tap, 2000)
@@ -66,7 +90,7 @@ class Lan:
             kind = options.get(53, b"\0")[0]
             self.asked += 1
             if self.mode in ("sessiz", "yok") or kind not in (1, 3) or (kind == 3 and self.mode == "onaysiz"): continue
-            o = b"\x63\x82\x53\x63\x35\1" + bytes([2 if kind == 1 else 5]) + b"\x36\4" + ip("192.168.1.1") + b"\x33\4\0\1\x51\x80\1\4\xff\xff\xff\0\3\4" + ip("192.168.1.1") + b"\xff"
+            o = b"\x63\x82\x53\x63\x35\1" + bytes([2 if kind == 1 else 5]) + b"\x36\4" + ip("192.168.1.1") + b"\x33\4\0\1\x51\x80\1\4\xff\xff\xff\0\3\4" + ip("192.168.1.1") + b"\6\4" + ip("192.168.1.1") + b"\xff"
             b = b"\2\1\6\0" + d[4:8] + bytes(8) + ip("192.168.1.37") + ip("192.168.1.1") + bytes(4) + d[28:44] + bytes(192) + o
             u = struct.pack("!HHHH", 67, 68, len(b) + 8, 0) + b
             h = struct.pack("!BBHHHBBH4s4s", 69, 0, len(u) + 20, 1, 0, 64, 17, 0, ip("192.168.1.1"), b"\xff" * 4)
@@ -196,6 +220,22 @@ elif NAME == "oyun":  # NS_TABLET komutu, kodla odaya giren gerçek istemcidir
         print("   ", line.strip(), flush=True)
         if "ODADA" in line: box.shot("dolu"); box.tap(222, 214); time.sleep(3); box.shot("mac")
     check(p.wait() == 0, "web surumu kodla girip kutuyla ayni macta oynadi")
+elif NAME.startswith("uzak"):  # uzaktaki oyuncu yalnız MQTT sunucusunu görür; NS_TABLET uzaktan kodla girer
+    if NAME != "uzak_sonra": lan.internet()
+    box, address = first_run(lan, {"uzak_onaysiz": "onaysiz", "uzak_sessiz": "sessiz"}.get(NAME, "normal"), 30); time.sleep(1); box.tap(220, 95)
+    if NAME == "uzak_sonra":  # internet yokken aynı Wi-Fi kodu çalışır, internet gelince uzaktan kod kendiliğinden çıkar
+        check(box.page(address), "internet yokken ayni Wi-Fi'den girilir"); box.shot("yok"); lan.internet()
+    code = lan.far_code(25); check(code and 65536 <= int(code) < 100000, f"kutu internette oda acti: {code}"); time.sleep(1); box.shot("oda")
+    if NAME == "uzak_kopma":
+        lan.mqtt.kill(); lan.mqtt.wait(); open(lan.mqtt_log, "w").close(); check(box.page(address), "internet kopunca ayni Wi-Fi calisiyor"); box.shot("kopuk"); lan.relay()
+        again = lan.far_code(30); check(again == code, f"internet gelince ayni kodla dondu: {again}"); time.sleep(1)
+    if "NS_TABLET" in os.environ:
+        p = subprocess.Popen(os.environ["NS_TABLET"].split() + [code], stdout=subprocess.PIPE, text=True)
+        for line in p.stdout:
+            print("   ", line.strip(), flush=True)
+            if "ODADA" in line: time.sleep(8 if NAME == "uzak" else 1); box.shot("dolu"); box.tap(222, 214); time.sleep(3); box.shot("mac")
+        check(p.wait() == 0, "uzaktaki oyuncu kodla girip kutuyla ayni macta oynadi")
+    lan.mqtt.kill()
 elif NAME == "tekrar":  # aç kapa: kayıtlı ağa kendiliğinden döner, modem bu kez susar
     box, address = first_run(lan, "onaysiz", 30); time.sleep(1); box.stop()
     lan.mode = "yok"; box = Box(lan, f"{OUT}/{NAME}.bin"); box.ready(); box.tap(220, 95)

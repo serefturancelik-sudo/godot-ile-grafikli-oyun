@@ -117,7 +117,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	_waited = 0.0 if game.linked else _waited + delta
 	if _page:
-		_page.visible = _waited > 9.0
+		_page.visible = _waited > 9.0 and BoxMatch.far_room == ""  # uzaktayken o sayfa açılmaz
 	queue_redraw()
 
 
@@ -180,8 +180,8 @@ func _draw_wait(mid: Vector2) -> void:
 		_text(mid + Vector2(0, 50), "En fazla 4 kişi oynayabilir.", 26)
 	elif not game.linked:
 		_text(mid, "KUTU ARANIYOR...", 56, UiKit.CASH)
-		_text(mid + Vector2(0, 50), "Kutuda BİRLİKTE açık olsun, iki cihaz aynı Wi-Fi'de olsun.", 26)
-		_text(mid + Vector2(0, 86), "Tarayıcı yerel ağa bağlanma izni isterse İZİN VER de." if _mouse.web else "Olmazsa kodu kontrol et ve mobil veriyi kapat.", 22, Color(0.8, 0.8, 0.8))
+		_text(mid + Vector2(0, 50), "Kutuda BİRLİKTE açık olsun, iki cihaz aynı Wi-Fi'de olsun." if BoxMatch.far_room == "" else "Kutuda BİRLİKTE açık olsun, UZAKTAN KOD'u kontrol et.", 26)
+		_text(mid + Vector2(0, 86), "İnternet üzerinden bağlanıyor, biraz sürebilir." if BoxMatch.far_room != "" else "Tarayıcı yerel ağa bağlanma izni isterse İZİN VER de." if _mouse.web else "Olmazsa kodu kontrol et ve mobil veriyi kapat.", 22, Color(0.8, 0.8, 0.8))
 	elif game.state == BoxMatch.END:
 		var mine: int = game.score[0 if game.me < 4 else 1]
 		var other: int = game.score[1 if game.me < 4 else 0]

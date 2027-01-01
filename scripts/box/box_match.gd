@@ -32,6 +32,8 @@ class Unit:
 
 ## Kutunun olabileceği adresler: sırayla denenir, bağlanılan adreste kalınır
 static var targets: PackedStringArray = ["192.168.4.1"]
+## Doluysa kutu uzaktadır: adres yerine internetten bu kodla aranır
+static var far_room: String = ""
 
 
 ## Kutunun oyun kodu 0 ile başlar (internet odalarınınki başlamaz): kutunun ev ağındaki adresinin son iki sayısıdır.
@@ -74,7 +76,8 @@ var message_left: float = 0.0
 var flash: float = 0.0
 var hurt: float = 0.0
 var move: Vector2  ## x: yana, y: ileri; HUD ve klavye yazar
-var _socket: WebSocketPeer
+var _socket: RefCounted  ## aynı Wi-Fi'de WebSocketPeer, uzakta BoxRelay
+var _silence: float = 0.0  ## kutudan son haberden beri geçen süre
 var _retry: float = 0.0
 var _send: float = 0.0
 var _seq: int = -1
@@ -157,9 +160,9 @@ func _network(delta: float) -> void:
 	if _socket == null:
 		_retry -= delta
 		if _retry <= 0.0:
-			_socket = WebSocketPeer.new()
-			_retry = 4.0
-			if _socket.connect_to_url("ws://%s/oda" % targets[_target % targets.size()]) != OK:
+			_silence = 0.0
+			_retry = 4.0 if far_room == "" else 8.0
+			if not _open():
 				_socket = null
 		return
 	_socket.poll()
@@ -169,7 +172,12 @@ func _network(delta: float) -> void:
 			if _retry <= 0.0:
 				_drop()
 		WebSocketPeer.STATE_OPEN:
+			_silence += delta
+			if _silence > 6.0:
+				_drop()
+				return
 			while _socket and _socket.get_available_packet_count() > 0:
+				_silence = 0.0
 				var p: PackedByteArray = _socket.get_packet()
 				if p.size() == 1 and p[0] == 0x53:
 					full = true
@@ -178,14 +186,24 @@ func _network(delta: float) -> void:
 					full = false
 					read_state(p)
 			_send -= delta
-			if state == PLAY and _send <= 0.0:
-				_send = 0.05
+			if state >= 0 and _send <= 0.0:  # maç dışında da: kutu 6 sn ses duymazsa oyuncuyu çıkarır
+				_send = 0.05 if far_room == "" else 0.08
 				_socket.put_packet(make_input())
 		WebSocketPeer.STATE_CLOSED:
 			_drop()
 
 
+func _open() -> bool:
+	if far_room == "":
+		_socket = WebSocketPeer.new()
+		return _socket.connect_to_url("ws://%s/oda" % targets[_target % targets.size()]) == OK
+	_socket = BoxRelay.new()
+	return _socket.open(BoxRelay.servers[_target % BoxRelay.servers.size()], far_room) == OK
+
+
 func _drop() -> void:
+	if _socket:
+		_socket.close()
 	_socket = null
 	_retry = 1.0
 	if not linked:

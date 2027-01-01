@@ -73,7 +73,15 @@ static bool read_offer(esp_netif_t* n, esp_netif_ip_info_t* ip) {
 /** Başarılıysa GOT_IP olayı DHCP'deki gibi gelir */
 static bool set_address(esp_netif_t* n, const esp_netif_ip_info_t& ip) {
     esp_netif_dhcpc_stop(n);
-    if (esp_netif_set_ip_info(n, &ip) == ESP_OK) return true;
+    if (esp_netif_set_ip_info(n, &ip) == ESP_OK) { // ad sunucusunu da modem söylemedi: önce modem, olmazsa herkese açık olan
+        esp_netif_dns_info_t dns = {};
+        dns.ip.type = ESP_IPADDR_TYPE_V4;
+        dns.ip.u_addr.ip4 = ip.gw;
+        esp_netif_set_dns_info(n, ESP_NETIF_DNS_MAIN, &dns);
+        dns.ip.u_addr.ip4.addr = ESP_IP4TOADDR(1, 1, 1, 1);
+        esp_netif_set_dns_info(n, ESP_NETIF_DNS_BACKUP, &dns);
+        return true;
+    }
     esp_netif_dhcpc_start(n);
     return false;
 }

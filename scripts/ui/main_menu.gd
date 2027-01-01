@@ -169,7 +169,7 @@ func _make_ui() -> void:
 		b.modulate.a = 0.0
 		_slide_in(b, _left.get_child_count() * 0.06)
 	(_left.get_child(0) as Button).grab_focus()
-	var credit: Label = UiKit.label("Yapımcı: Çipil Games   ·   Sürüm 3.5", 18, Color.WHITE, 6)
+	var credit: Label = UiKit.label("Yapımcı: Çipil Games   ·   Sürüm 3.6", 18, Color.WHITE, 6)
 	_ui.add_child(credit)
 	credit.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	credit.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -329,7 +329,7 @@ func _open_multi() -> void:
 		else:
 			Sfx.play("deny"))
 	left.add_child(join)
-	if OS.has_feature("android"):  # kutuyla aynı Wi-Fi gerekir
+	if OS.has_feature("android"):  # aynı Wi-Fi koduyla girecekler için
 		var w: Button = UiKit.button("WI-FI AYARI", UiKit.BLUE, 22, "gear", Vector2(0, 52))
 		w.pressed.connect(func() -> void:
 			var intent: JavaClass = JavaClassWrapper.wrap("android.content.Intent")
@@ -374,6 +374,10 @@ func _join(room: String) -> void:
 	if BoxMatch.is_box_code(room):
 		_join_box(room)
 		return
+	if BoxRelay.is_far_code(room):
+		BoxMatch.far_room = room
+		get_tree().change_scene_to_file("res://scenes/box.tscn")
+		return
 	_message("ODAYA BAĞLANILIYOR...", "Kod: %s" % room)
 	Net.join_room(room)
 
@@ -389,6 +393,7 @@ func _join_box(room: String) -> void:
 		_message("WI-FI YOK", "Bu cihazı kutuyla aynı Wi-Fi ağına bağla, sonra kodu yeniden yaz.")
 		return
 	BoxMatch.targets = found
+	BoxMatch.far_room = ""
 	get_tree().change_scene_to_file("res://scenes/box.tscn")
 
 

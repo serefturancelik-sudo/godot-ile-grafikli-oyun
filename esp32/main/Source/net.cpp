@@ -11,11 +11,13 @@
 #include <sys/socket.h>
 #ifdef ESP_PLATFORM
 #include <esp_netif.h>
+#include <esp_random.h>
 #include <lwip/sockets.h>
 #define net_select lwip_select
 #define net_shut(fd) lwip_close(fd)
 #else
 #include <sys/select.h>
+#include <time.h>
 #include <unistd.h>
 #define net_select select
 #define net_shut(fd) ::close(fd)
@@ -48,6 +50,9 @@ struct Conn {
     bool wants_page;
 #endif
 };
+#ifdef HD
+struct Relay;
+#endif
 struct Net {
     Game* game;
 #ifdef HD
@@ -58,6 +63,9 @@ struct Net {
     int listener;
     int port;
     uint32_t next_address;
+#ifdef HD
+    Relay* relay; // uzaktaki oyuncular (uzak.h); kutunun kendi ağında internet yoktur, açılmaz
+#endif
     Conn conns[MAX_CONN];
 };
 
@@ -313,6 +321,19 @@ static void update_address(Net* n) {
 }
 
 
+#ifdef HD
+static uint32_t far_random() {
+#ifdef ESP_PLATFORM
+    return esp_random();
+#else
+    static bool ready;
+    if (!ready) { ready = true; srandom((unsigned)time(nullptr) ^ (unsigned)getpid()); }
+    return (uint32_t)random();
+#endif
+}
+#include "uzak.h"
+#endif
+
 static int listen_on(int port) {
     const int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
@@ -345,6 +366,15 @@ Net* net_open(Game* game, const char* page) {
     if (n->listener < 0) { n->port = 8080; n->listener = listen_on(8080); } // 80'i başka uygulama tutuyor olabilir
     if (n->listener < 0) { free(n); return nullptr; }
     update_address(n);
+#ifdef HD
+#ifdef HD_KUCUK
+    const bool internet = true;
+#else
+    const bool internet = !game_own_wifi();
+#endif
+    n->relay = internet ? static_cast<Relay*>(malloc(sizeof(Relay))) : nullptr;
+    if (n->relay) far_open(n->relay);
+#endif
     return n;
 }
 
@@ -375,11 +405,17 @@ void net_poll(Net* n, uint32_t now) {
         else if (c.mode == SOCKET) ok = serve_socket(n, &c, now);
         if (!ok || now - c.last_seen > TIMEOUT_MS) drop(n, &c);
     }
+#ifdef HD
+    if (n->relay) far_poll(n, n->relay, now);
+#endif
 }
 
 void net_close(Net* n) {
     if (!n) return;
     for (Conn& c : n->conns) drop(n, &c);
+#ifdef HD
+    if (n->relay) { far_close(n, n->relay); free(n->relay); }
+#endif
     net_shut(n->listener);
     free(n);
 }

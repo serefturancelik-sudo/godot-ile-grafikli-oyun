@@ -78,6 +78,8 @@ void game_set_fps(Game* game, int fps);
 bool game_is_host(const Game* game);
 /** Kutu: odada görünen adres. Wi-Fi yoksa boş metin. */
 void game_set_address(Game* game, const char* address);
+/** Uzaktaki oyuncunun yazacağı kod; internet yokken boş */
+void game_set_far_code(Game* game, const char* code);
 /** Kutu: yeni oyuncu. Numarasını, yer yoksa -1 döner. */
 int game_join(Game* game);
 void game_leave(Game* game, int player);

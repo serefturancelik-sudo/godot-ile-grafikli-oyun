@@ -6,7 +6,7 @@ import os, shutil, sys
 T = sys.argv[1]; B = os.path.dirname(os.path.abspath(__file__)); K = os.path.join(B, "../main/Source")
 shutil.copytree(B + "/Devices/cipil-esp32", T + "/Devices/cipil-esp32", dirs_exist_ok=True)
 H = T + "/Modules/nukleer-savasi"; os.makedirs(H, exist_ok=True)
-for f in ("game.c", "game.h", "hd.h", "veri.h", "maps.h", "font.h", "net.cpp", "net.h", "main.cpp"): shutil.copy(f"{K}/{f}", H)
+for f in ("game.c", "game.h", "hd.h", "veri.h", "maps.h", "font.h", "net.cpp", "net.h", "uzak.h", "main.cpp"): shutil.copy(f"{K}/{f}", H)
 for f in ("veri.bin", "sayfa.bin"): shutil.copy(f"{B}/{f}", H)
 open(H + "/CMakeLists.txt", "w").write("""idf_component_register(SRCS main.cpp net.cpp game.c INCLUDE_DIRS .
     REQUIRES TactilityKernel TactilityFreeRtos app-module lvgl-module lvgl-window-manager-module lwip esp_netif
