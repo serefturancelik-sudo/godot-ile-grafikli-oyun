@@ -49,8 +49,12 @@ static void wifi_test(const char* d) {
     wtap(&u, LIST_NEXT); wshot(g, &u, d, "w_liste2"); check(u.page == 1, "Wi-Fi: diger aglar"); wtap(&u, LIST_NEXT); check(u.page == 0, "Wi-Fi: basa doner");
     check(wtap(&u, row_box(3)) == WIFI_CONNECT && !strcmp(u.ssid, "Misafir") && !u.typing, "Wi-Fi: sifresiz ag dogrudan baglanir");
     wtap(&u, row_box(1)); check(u.typing && !strcmp(u.ssid, names[1]), "Wi-Fi: sifre ekrani");
-    WifiSaved saved[2] = { { "Baska", "x" }, { "", "eskisifre" } }; strcpy(saved[1].ssid, u.nets[2].ssid); u.saved = saved; u.saved_count = 2; u.typing = false;
-    check(wtap(&u, row_box(2)) == WIFI_CONNECT && !u.typing && !strcmp(u.password, "eskisifre"), "Wi-Fi: kayitli agin sifresi sorulmaz");
+    WifiSaved saved[2] = { { "Baska", "x" }, { "", "eskisifre" } }; strcpy(saved[1].ssid, u.nets[2].ssid); u.typing = false;
+    check(wtap(&u, LIST_FORGET) == WIFI_NOTHING, "Wi-Fi: kayit yokken silme dugmesi yok"); u.saved = saved; u.saved_count = 2;
+    wshot(g, &u, d, "w_liste_sil"); check(wtap(&u, LIST_FORGET) == WIFI_FORGET_ALL, "Wi-Fi: sifreleri sil dugmesi");
+    check(wtap(&u, row_box(2)) == WIFI_NOTHING && u.typing && u.kept && wtap(&u, PASS_OK) == WIFI_CONNECT && !strcmp(u.password, "eskisifre"), "Wi-Fi: kayitli agin sifresi hazir");
+    wshot(g, &u, d, "w_kayitli"); check(wtap(&u, PASS_DEL) == WIFI_FORGET && !*u.password && !u.kept, "Wi-Fi: SIL kaydi siler"); wtap(&u, PASS_BACK);
+    wtap(&u, row_box(2)); type_text(&u, "y"); check(!u.kept && !strcmp(u.password, "y"), "Wi-Fi: yazinca yeni sifre baslar"); u.typing = false;
     check(wifi_same("Ev", "Ev") && wifi_same("Ev", "Ev_2.4GHz") && !wifi_same("Ev", "Ev_5GHz") && !wifi_same("Ev", "Evren") && !wifi_same("", "Ev") && !wifi_same("Ev_2.4GHz", "Ev"), "Wi-Fi: 2.4GHz ekli ad taninir");
     wtap(&u, row_box(1)); check(u.typing && !*u.password, "Wi-Fi: baska agda sifre bos");
     type_text(&u, "kisa"); check(wtap(&u, PASS_OK) == WIFI_NOTHING && *u.message, "Wi-Fi: kisa sifre reddedilir");

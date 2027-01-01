@@ -413,6 +413,32 @@ static void remember(const char* ssid, const char* password) {
     known[0] = w;
     store("aglar", known, sizeof(known));
 }
+/** ssid'in kaydını, boşsa bütün ağları siler. Flaşta silinen kaydın eski hâli kalabildiği için bölüm boşaltılıp yeniden yazılır */
+static void forget(const char* ssid) {
+    int n = 0;
+    for (int i = 0; i < KNOWN_MAX; i++) if (*ssid && *known[i].ssid && !wifi_same(known[i].ssid, ssid)) { if (n != i) known[n] = known[i]; n++; }
+    memset(known + n, 0, sizeof(WifiSaved) * (KNOWN_MAX - n));
+    memset(spots, 0, sizeof(spots));
+    memset(target_password, 0, sizeof(target_password));
+    spot_count = 0;
+    home = {};
+    home.mode = n ? 1 : 0;
+    if (!n) last_ip = {};
+    SaveData save;
+    const bool saved = load("kayit", &save, sizeof(save));
+    Calibration touch;
+    const bool calibrated = load("dokunma2", &touch, sizeof(touch));
+    nvs_close(storage);
+    nvs_flash_deinit();
+    nvs_flash_erase();
+    if (nvs_flash_init() != ESP_OK || nvs_open("nukleer", NVS_READWRITE, &storage) != ESP_OK) return;
+    store("aglar", known, sizeof(known));
+    store("ev", &home, sizeof(home));
+    store("ip", &last_ip, sizeof(last_ip));
+    store("ag", wifi_password, sizeof(wifi_password));
+    if (calibrated) store("dokunma2", &touch, sizeof(touch));
+    if (saved) store("kayit", &save, sizeof(save));
+}
 /** Her modem aynı ayarla anlaşmaz: 0 normal, 1 WPA3 ve korumalı çerçeve kapalı, 2 ayrıca eski ve sağlam 11b/g hızları */
 static bool home_connect(int way) {
     const bool again = home_wanted;
@@ -589,7 +615,9 @@ static void wifi_menu(const char* message) {
         const bool down = read_touch(&x, &y);
         const int job = wifi_screen_touch(u, down, x, y);
         if (job == WIFI_SKIP) { home.mode = *known[0].ssid ? 1 : 2; own_now = *known[0].ssid; break; } // kayıtlı ağ varsa kutu açılınca yine aranır
-        if (job != WIFI_NOTHING && !wifi_on && !start_wifi(WIFI_MODE_STA)) { u->message = "WI-FI AÇILAMADI, YENİDEN TARA"; }
+        if (job == WIFI_FORGET) forget(u->ssid);
+        else if (job == WIFI_FORGET_ALL) { forget(""); u->message = "ŞİFRELER SİLİNDİ, AĞINI SEÇ"; }
+        else if (job != WIFI_NOTHING && !wifi_on && !start_wifi(WIFI_MODE_STA)) { u->message = "WI-FI AÇILAMADI, YENİDEN TARA"; }
         else if (job == WIFI_SCAN) scan(u);
         else if (job == WIFI_CONNECT) {
             u->busy = true;
@@ -700,6 +728,9 @@ extern "C" void app_main() {
         if (home.mode == 1 && *home.ssid) remember(home.ssid, home.password); // 3.5 ve öncesinin tek kaydı
     }
     take_given_networks();
+#ifdef NS_TEST
+    if (strcmp(known[0].ssid, "SilBeni") == 0) forget("");
+#endif
     show_wifi();
 
     SaveData save = {};
