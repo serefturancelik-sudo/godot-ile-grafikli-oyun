@@ -28,6 +28,8 @@ Android, Windows, macOS ve Linux'taki Godot sürümü (3.5) ve site (Chrome'da y
 
 **Görüntü (3.7):** kamera, asker, düğmeler, binaların yeri, boyu ve cephesi web sürümüyle aynıdır; iki taraf da binayı aynı hesaptan çıkarır (`hd_load` ve `scripts/box/box_world.gd`). Kutunun ekranı 320x240 nokta olduğu için 720p yalnız telefon ve bilgisayar tarafında görünür. İki görüntüyü yan yana koymak için: `tests/kutu_kiyas.tscn`.
 
+**Yumuşak çizim ve ekran hızı (3.8, yalnız tek başına çalışan yazılım):** duvar, zemin, gökyüzü ve askerlerde doku noktaları arası karıştırılır (`hd_fine`, kutu yetişemezse kendisi azalır). Ekran hattı 40 MHz'de en çok 32 kare geçirir. Kutu açılışta ekrana 80 MHz'de desen yazıp SDO (GPIO 19) hattından geri okur (`lcd_takes_turbo`); tek bit bile bozuksa 40 MHz'de kalır. Görüntü bozulursa: kutuyu ekrana parmağını basılı tutarak aç, hep 40 MHz kullanılır.
+
 **Uzaktan (3.6):** kutu, herkese açık bir MQTT sunucusuna kendisi bağlanır (`broker.hivemq.com`, olmazsa `broker.emqx.io`) ve ekranda ikinci bir kod gösterir. Başka ağdaki arkadaş bu **UZAKTAN KOD**'u sitede ya da uygulamada yazar. Modemde ayar gerekmez. Sunucuya yalnız oyunun durumu gider, Wi-Fi bilgisi gitmez; trafik şifresizdir ve kodu bilen girebilir. Bu sunucular ücretsizdir, sürekli çalışacakları garanti değildir. Kutu tarafı `main/Source/uzak.h`, oyun tarafı `scripts/box/box_relay.gd`. Deneme: `testler/kutu_sim.py` içindeki `uzak` senaryoları.
 
 ## Kontroller (kutu)

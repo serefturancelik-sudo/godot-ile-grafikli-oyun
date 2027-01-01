@@ -65,7 +65,7 @@ typedef struct {
 #else
     Ray ray[SCR_W];
 #endif
-    int16_t horizon_x[SCR_W];
+    uint16_t horizon_x[SCR_W]; // gökyüzü resminin sütunu, 1/32
 } HdState;
 #ifdef HD_KUCUK
 static HdState* hd_state;
@@ -100,6 +100,30 @@ HOT static uint16_t mix(const Game* g, uint16_t a, uint16_t b, int k) {
     x = ((x * (32 - k * 2) + y * (k * 2)) >> 5) & 0x07E0F81F;
     return unswap(g, (uint16_t)(x | x >> 16));
 }
+// Yumuşak çizim: doku noktaları arasındaki renk geçişi hesaplanır, yakından bakınca kareler görünmez
+#ifndef HD_KUCUK // Tactility'nin içindeki sürümde yer yok
+#define YUMUSAK
+#endif
+static int hd_fine = 2; // 2: hepsi, 1: zemin ve gök hariç, 0: kapalı. Kutu yetişemezse azaltılır
+void game_set_fine(int level) { hd_fine = level; }
+int game_fine(void) { return hd_fine; }
+#ifdef YUMUSAK
+#define WIDE 0x07E0F81Fu // kırmızı, yeşil ve mavi arasında boşluk: üçü tek çarpmada karışır
+#define BLEND(a, b, k) ((((a) * (32 - (uint32_t)(k)) + (b) * (uint32_t)(k)) >> 5) & WIDE)
+static inline __attribute__((always_inline)) uint32_t wide(bool swapped, uint16_t c) { if (swapped) c = (uint16_t)(c << 8 | c >> 8); return (c | (uint32_t)c << 16) & WIDE; }
+static inline __attribute__((always_inline)) uint16_t narrow(bool swapped, uint32_t x) { const uint16_t c = (uint16_t)(x | x >> 16); return swapped ? (uint16_t)(c << 8 | c >> 8) : c; }
+/** Duvarın bir sütunu. t0, t1: yan yana iki doku sütunu, fu/32: ikincinin payı */
+HOT static void hd_column(const Game* g, uint16_t* o, int n, const uint8_t* t0, const uint8_t* t1, int fu, int32_t v, int32_t step, int mask, const uint16_t* lut) {
+    const bool sw = g->swapped; int last = -(1 << 20); uint32_t c0 = 0, c1 = 0;
+#define TEXEL(i) BLEND(wide(sw, lut[t0[(i) & mask]]), wide(sw, lut[t1[(i) & mask]]), fu)
+    for (v -= 32768; n-- > 0; o += SCR_W, v += step) {
+        const int i = v >> 16;
+        if (i != last) { c0 = i == last + 1 ? c1 : TEXEL(i); c1 = TEXEL(i + 1); last = i; }
+        *o = narrow(sw, BLEND(c0, c1, v >> 11 & 31));
+    }
+#undef TEXEL
+}
+#endif
 static uint32_t hash(uint32_t v) { v = (v ^ 61) ^ (v >> 16); v *= 9; v ^= v >> 4; v *= 0x27d4eb2d; return v ^ (v >> 15); }
 
 /** Renk tabloları: çizerken çarpma yapılmasın diye her uzaklık için ayrı ton hazırlanır */
@@ -192,7 +216,7 @@ HOT static void hd_cast(Game* g, int x) {
             }
         } else if (ch != '.' && ch != '1' && ch != '2' && step > 0) {
             const int i = my * MAP_N + mx;
-            float high = SAND_H, w = side ? g->cam_x + d * rx : g->cam_y + d * ry; int tex = W_SAND, u = (int)((w - floorf(w)) * 128) & 127;
+            float high = SAND_H, w = side ? g->cam_x + d * rx : g->cam_y + d * ry; const float uf = (w - floorf(w)) * 128; int tex = W_SAND, u = (int)uf & 127;
             if (ch == 'C') { high = CRATE_H; tex = W_CRATE; }
             else if (ch == 'K') { high = CONTAINER_H; tex = W_CONTAINER; }
             else if (ch == 'B') { high = BUNKER_H; tex = W_BUNKER; }
@@ -203,7 +227,7 @@ HOT static void hd_cast(Game* g, int x) {
             }
             const float top = hor + (eye - high) * k;
             if (top < limit) {
-                hd_add(r, SEG_WALL, tex, d, top, MINF(limit, hor + eye * k + 1), 0, u, side);
+                hd_add(r, SEG_WALL, tex, d, top, MINF(limit, hor + eye * k + 1), uf - (int)uf, u, side); // duvarda low: u'nun kesri
                 limit = top;
             }
             if (high < eye) {
@@ -245,7 +269,7 @@ static void hd_prepare(Game* g, bool menu) {
     for (int x = 0; x < SCR_W; x++) {
         hd_cast(g, x);
         float a = turn + atan2f((x - SCR_W / 2) * (2.0f / SCR_W) * FOV, 1);
-        int s = (int)(a * w / (2 * PI)); hd.horizon_x[x] = (int16_t)((s + w * 2) % w);
+        int s = (int)(a * w * 32 / (2 * PI)); hd.horizon_x[x] = (uint16_t)((s + w * 64) % (w * 32));
     }
 }
 
@@ -305,14 +329,38 @@ HOT static void hd_floor_row(const Band* b, int y, uint16_t* row) {
     const int s = fog_of(dist);
     const uint16_t *lut = hd.wall[s], *dark = hd.wall[FOG + s];
     const uint16_t line = g->pal[C_WHITE][MINF(SHADES - 1, s)];
+#ifdef YUMUSAK
+    const bool fine = hd_fine > 1, sw = g->swapped; const int half = 1 << (shift - 1);
+    int last = -1; uint32_t c00 = 0, c01 = 0, c10 = 0, c11 = 0;
+#endif
     for (int x = 0; x < SCR_W; x++, px += sx, py += sy) {
         const uint32_t cx = (uint32_t)px >> 16, cy = (uint32_t)py >> 16;
         int kind = G_GROUND;
         if (cx < MAP_N && cy < MAP_N) kind = hd.ground[cy * MAP_N + cx];
         else if (cx - 11 < 2 || cy - 11 < 2) kind = G_ROAD;
+#ifdef YUMUSAK
+        if (fine) {
+            const int32_t qx = px - half, qy = py - half;
+            const int tx = (qx >> shift) & mask, ty = (qy >> shift) & mask, now = kind << 20 | ty << 10 | tx;
+            if (now != last) {
+                const uint8_t *t = tex[kind], *t0 = t + (ty << row_shift), *t1 = t + (((ty + 1) & mask) << row_shift);
+                const uint16_t* l = kind == G_CONCRETE ? dark : lut; const int next = (tx + 1) & mask;
+                if (now == last + 1) { c00 = c01; c10 = c11; } else { c00 = wide(sw, l[t0[tx]]); c10 = wide(sw, l[t1[tx]]); }
+                c01 = wide(sw, l[t0[next]]); c11 = wide(sw, l[t1[next]]);
+                last = now;
+            }
+            const int fu = qx >> (shift - 5) & 31, fv = qy >> (shift - 5) & 31;
+            row[x] = narrow(sw, BLEND(BLEND(c00, c01, fu), BLEND(c10, c11, fu), fv));
+            if (kind != G_ROAD) continue;
+        }
+#endif
         const uint8_t c = tex[kind][(((py >> shift) & mask) << row_shift) | ((px >> shift) & mask)];
         if (kind == G_ROAD && (((uint32_t)(px - (12 << 16) + 2100) < 4200 && (py & 0xFFFF) < 34000) || ((uint32_t)(py - (12 << 16) + 2100) < 4200 && (px & 0xFFFF) < 34000))) row[x] = line;
+#ifdef YUMUSAK
+        else if (!fine) row[x] = (kind == G_CONCRETE ? dark : lut)[c];
+#else
         else row[x] = (kind == G_CONCRETE ? dark : lut)[c];
+#endif
     }
 }
 
@@ -328,13 +376,22 @@ HOT static void hd_wall(const Band* b, int x, const Segment* s) {
     int size = s->tex == W_CRATE ? DOKU / 2 : DOKU, skip = 0;
     while (size > 8 && size * rep > k * 1.5f) { skip += size * size; size >>= 1; }
     int u = s->u & 127; if (s->tex == W_CRATE) u = (u * 3) & 127;
+#ifdef YUMUSAK
+    const bool fine = hd_fine > 0;
+    float uf = (s->u & 127) + (s->kind == SEG_WALL ? s->low * 0.005f : 0.5f);
+    if (s->tex == W_CRATE) { uf *= 3; while (uf >= 128) uf -= 128; }
+    uf = clampf(uf * size / 128 - 0.5f, 0, size - 1.01f);
+    const int u0 = (int)uf, fu = (int)((uf - u0) * 32);
+#endif
     u = u * size / 128;
     const uint16_t* lut = hd.wall[s->shade];
     uint16_t *o = b->out + (a - b->y0) * SCR_W + x, *const first = o;
     const uint16_t behind = *o;
+    uint16_t* const foot = o + (e - 1 - a) * SCR_W; const uint16_t under = *foot; // duvarın zemine değdiği nokta
     // Yerden yükseklik: resimde aşağı doğru artan v
     const float ground = g->horizon + hd.eye * k;
     const float step = rep * size / k * 65536;
+    const int fill = e == s->bottom && s->kind == SEG_WALL && (int)(ground + 1) == e ? (int)((ground + 1 - e) * 16) : 16;
     if (s->tex == W_A || s->tex == W_B) {
         int y = a;
         while (y < e) { // kat kat
@@ -343,8 +400,16 @@ HOT static void hd_wall(const Band* b, int x, const Segment* s) {
             int id = floor_no ? (s->tex == W_A ? R_D0_A_UST : R_D0_B_UST) : s->tex == W_A && s->u & 128 ? R_D0_A_KAPI : TEX_OF[s->tex];
             const uint8_t* t = pixels(id + base) + skip + u * size;
             int32_t v = (int32_t)((k - (ground - floor_no * k - y - 0.5f)) * step);
+#ifdef YUMUSAK
+            if (fine) {
+                t = pixels(id + base) + skip + u0 * size;
+                hd_column(g, o, stop - y, t, t + size, fu, v, (int32_t)step, size - 1, lut);
+                o += (stop - y) * SCR_W; y = stop; continue;
+            }
+#endif
             for (; y < stop; y++, o += SCR_W, v += (int32_t)step) *o = lut[t[(v >> 16) & (size - 1)]];
         }
+        if (fill < 16) *foot = mix(g, under, *foot, fill);
         if (soft && a == edge) *first = mix(g, behind, *first, soft * 2);
         return;
     }
@@ -352,7 +417,11 @@ HOT static void hd_wall(const Band* b, int x, const Segment* s) {
     // Kapının deseni alt kenarına bağlıdır: indikçe levhalar da iner
     const float bottom = s->kind == SEG_DOOR ? g->horizon + (hd.eye - s->low * 0.005f) * k : ground;
     int32_t v = (int32_t)clampf((a + 0.5f - bottom) * step, -2e9f, 2e9f);
+#ifdef YUMUSAK
+    if (fine) hd_column(g, o, e - a, t + (u0 - u) * size, t + (u0 - u + 1) * size, fu, v, (int32_t)step, size - 1, lut); else
+#endif
     for (int y = a; y < e; y++, o += SCR_W, v += (int32_t)step) *o = lut[t[(v >> 16) & (size - 1)]];
+    if (fill < 16) *foot = mix(g, under, *foot, fill);
     if (soft && a == edge) *first = mix(g, behind, *first, soft * 2);
 }
 
@@ -374,8 +443,25 @@ HOT static void hd_world(const Band* b) {
     for (int y = b->y0; y < b->y1; y++) {
         uint16_t* row = b->out + (y - b->y0) * SCR_W;
         if (y >= g->horizon) { hd_floor_row(b, y, row); continue; }
-        const uint8_t* s = sky + MAXF(0, h - 1 - (g->horizon - 1 - y) * 5 / (4 * GOK_BOL)) * w; // resim daha dar açıya göre çekildi
-        for (int x = 0; x < SCR_W; x++) row[x] = hd.sky[s[hd.horizon_x[x]]];
+        const int deep = MAXF(0, (h - 1) * 32 - (g->horizon - 1 - y) * 40 / GOK_BOL); // resim daha dar açıya göre çekildi, 1/32
+        const uint8_t* s = sky + (deep >> 5) * w;
+#ifdef YUMUSAK
+        if (hd_fine > 1) {
+            const uint8_t* s1 = deep >> 5 < h - 1 ? s + w : s; const int fv = deep & 31; const bool sw = g->swapped;
+            int last = -2; uint32_t c0 = 0, c1 = 0;
+            for (int x = 0; x < SCR_W; x++) {
+                const int i = hd.horizon_x[x] >> 5;
+                if (i != last) {
+                    const int j = i + 1 < w ? i + 1 : 0;
+                    c0 = i == last + 1 ? c1 : BLEND(wide(sw, hd.sky[s[i]]), wide(sw, hd.sky[s1[i]]), fv);
+                    c1 = BLEND(wide(sw, hd.sky[s[j]]), wide(sw, hd.sky[s1[j]]), fv); last = i;
+                }
+                row[x] = narrow(sw, BLEND(c0, c1, hd.horizon_x[x] & 31));
+            }
+            continue;
+        }
+#endif
+        for (int x = 0; x < SCR_W; x++) row[x] = hd.sky[s[hd.horizon_x[x] >> 5]];
     }
     for (int i = 0; i < MAX_FX; i++) if (g->fx[i].kind == FX_MUSHROOM) { // gökte büyüyen mantar bulutu
         float t = g->fx[i].t, r = MINF(1, t / 2.5f); int s = (int)(60 + 110 * r);
@@ -399,6 +485,25 @@ HOT static void hd_world(const Band* b) {
             }
             if (from >= to) continue;
             uint16_t* o = b->out + (from - b->y0) * SCR_W + x;
+#ifdef YUMUSAK
+            if (m && hd_fine > 0 && (v->kind != FX_BOOM || v->h < 100)) { // dört nokta karışır; boş noktanın yerine arkadaki renk geçer
+                const bool sw = g->swapped; const uint8_t* px = assets + m->offset;
+                const float ru = (float)m->w / v->w, rv = (float)m->h / v->h, mu = (x - x0 + 0.5f) * ru, gap = MAXF(1, MINF(2, ru * 0.5f));
+                const float uf = mu - gap * 0.5f; const int ua = (int)floorf(uf), fu = ru > 2 ? 16 : (int)((uf - ua) * 32);
+                const uint8_t *ca = px + (int)clampf(ua, 0, m->w - 1) * m->h, *cb = px + (int)clampf(ua + (int)gap, 0, m->w - 1) * m->h;
+                const int down = rv > 2 ? (int)(rv * 0.5f) : 1, end = m->h - 1;
+                int32_t q = (int32_t)(((from - v->top + 0.5f) * rv - down * 0.5f) * 65536); const int32_t add = (int32_t)(rv * 65536);
+                for (int y = from; y < to; y++, o += SCR_W, q += add) {
+                    int i = q >> 16, j = i + down; if (i < 0) i = 0; if (i > end) i = end; if (j > end) j = end;
+                    const uint8_t a0 = ca[i], a1 = ca[j], b0 = cb[i], b1 = cb[j];
+                    if (!(a0 | a1 | b0 | b1)) continue;
+                    const uint32_t back = a0 && a1 && b0 && b1 ? 0 : wide(sw, *o); const int fv = down > 1 ? 16 : q >> 11 & 31;
+                    const uint32_t l = BLEND(a0 ? wide(sw, lut[a0]) : back, a1 ? wide(sw, lut[a1]) : back, fv), r2 = BLEND(b0 ? wide(sw, lut[b0]) : back, b1 ? wide(sw, lut[b1]) : back, fv);
+                    *o = narrow(sw, BLEND(l, r2, fu));
+                }
+                continue;
+            }
+#endif
             if (m) {
                 const uint8_t* c = assets + m->offset + (x - x0) * m->w / v->w * m->h; int32_t q = (from - v->top) * sv;
                 const int before = x > x0 ? (x - x0 - 1) * m->w / v->w * m->h : 0, after = x < x0 + v->w - 1 ? (x - x0 + 1) * m->w / v->w * m->h : 0;

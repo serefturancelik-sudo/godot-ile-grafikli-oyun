@@ -71,6 +71,8 @@ void game_render(Game* game, uint16_t* out, int y0, int y1);
 bool game_wants_exit(const Game* game);
 /** Kaydedilecek yeni bilgi varsa true döner ve save'i doldurur */
 bool game_take_save(Game* game, SaveData* save);
+void game_set_fine(int level); // görüntünün yumuşaklığı: 2 en iyi, 0 en hızlı (yalnız HD)
+int game_fine(void);
 void game_set_fps(Game* game, int fps);
 
 // ---- Çok oyunculu: maçı kutu yönetir, tablet ve PC tarayıcıdan bağlanır ----

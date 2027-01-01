@@ -39,7 +39,7 @@
 static const char* const TAG = "nukleer";
 
 // Kablolar (30 bacaklı ESP32 kartı)
-static constexpr gpio_num_t LCD_SCK = GPIO_NUM_18, LCD_MOSI = GPIO_NUM_23, LCD_CS = GPIO_NUM_15, LCD_DC = GPIO_NUM_13, LCD_RST = GPIO_NUM_4;
+static constexpr gpio_num_t LCD_SCK = GPIO_NUM_18, LCD_MOSI = GPIO_NUM_23, LCD_CS = GPIO_NUM_15, LCD_DC = GPIO_NUM_13, LCD_RST = GPIO_NUM_4, LCD_MISO = GPIO_NUM_19;
 static constexpr gpio_num_t TOUCH_CLK = GPIO_NUM_25, TOUCH_DIN = GPIO_NUM_26, TOUCH_DO = GPIO_NUM_27, TOUCH_CS = GPIO_NUM_21;
 
 static constexpr int BAND = 16, BUFFERS = 4; // bir şerit: 320 x 16 x 2 = 10 KB
@@ -58,7 +58,8 @@ static bool IRAM_ATTR band_sent(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_even
 }
 
 // Ekran kabloları antenin yanından geçer: hızlı saat Wi-Fi alıcısını bastırır, ağ açıkken yavaşlatılır
-static constexpr int LCD_FAST = 40000000, LCD_QUIET = 26666667;
+static constexpr int LCD_TURBO = 80000000, LCD_SAFE = 40000000, LCD_QUIET = 26666667;
+static int lcd_fast = LCD_SAFE; // Wi-Fi kapalıyken kullanılan hız; ekran kaldırıyorsa açılışta LCD_TURBO olur
 static int lcd_hz;
 static void lcd_attach(int hz) {
     esp_lcd_panel_io_spi_config_t io = {};
@@ -99,10 +100,11 @@ static bool open_display() {
     spi_bus_config_t bus = {};
     bus.sclk_io_num = LCD_SCK;
     bus.mosi_io_num = LCD_MOSI;
-    bus.miso_io_num = bus.quadwp_io_num = bus.quadhd_io_num = -1;
+    bus.miso_io_num = LCD_MISO; // yalnız hız denemesinde okunur
+    bus.quadwp_io_num = bus.quadhd_io_num = -1;
     bus.max_transfer_sz = SCR_W * BAND * 2 + 16;
     ESP_ERROR_CHECK(spi_bus_initialize(SPI3_HOST, &bus, SPI_DMA_CH_AUTO));
-    lcd_attach(LCD_FAST);
+    lcd_attach(LCD_SAFE);
 
     gpio_set_direction(LCD_RST, GPIO_MODE_OUTPUT);
     gpio_set_level(LCD_RST, 0);
@@ -133,6 +135,49 @@ static bool open_display() {
     command(0x3A, { 0x55 }); // 16 bit renk
     command(0x36, { 0xE8 }); // yatay (MV), X ve Y aynalı, BGR
     return true;
+}
+
+/** Ekranı hz hızında 8 satırlık rastgele desenle doldurur, sonra belleğini yavaşça geri okuyup özetini verir */
+static uint32_t lcd_echo(int hz, uint32_t seed, uint32_t* buffer, bool* varied) {
+    constexpr int ROWS = 8, WRITE = SCR_W * ROWS * 2, READ = SCR_W * ROWS * 3;
+    uint32_t v = seed;
+    for (int i = 0; i < WRITE / 4; i++) { v ^= v << 13; v ^= v >> 17; v ^= v << 5; buffer[i] = v; }
+    const auto window = [] {
+        command(0x2A, { 0, 0, (SCR_W - 1) >> 8, (SCR_W - 1) & 255 });
+        command(0x2B, { 0, 0, 0, ROWS - 1 });
+    };
+    lcd_clock(hz);
+    window();
+    esp_lcd_panel_io_tx_param(lcd, 0x2C, buffer, WRITE);
+    lcd_clock(5000000);
+    window();
+#ifdef NS_TEST // QEMU ekranı okuyamaz: yazılanı geri veren sahte ekran. NS_BOZUK: hızlı yazınca arada bir nokta bozulur
+    memcpy(buffer + WRITE / 4, buffer, READ - WRITE);
+#ifdef NS_BOZUK
+    static int writes;
+    if (hz == LCD_TURBO && ++writes == 9) buffer[777] ^= 4;
+#endif
+#else
+    memset(buffer, 0, READ);
+    if (esp_lcd_panel_io_rx_param(lcd, 0x2E, buffer, READ) != ESP_OK) { *varied = false; return 0; }
+#endif
+    uint32_t sum = 2166136261u; int different = 0;
+    for (int i = 0; i < READ / 4; i++) { sum = (sum ^ buffer[i]) * 16777619u; different += i && buffer[i] != buffer[i - 1]; }
+    *varied = different > READ / 8;
+    return sum;
+}
+/** Ekran iki kat hızı kaldırıyor mu? Aynı desen yavaş ve hızlı yazılınca ekranın belleğinde birebir aynı çıkmalı. */
+static bool lcd_takes_turbo() {
+    uint16_t* band = nullptr;
+    if (xQueueReceive(free_buffers, &band, 0) != pdTRUE) return false;
+    auto* buffer = reinterpret_cast<uint32_t*>(band);
+    bool a, b, again, good;
+    const uint32_t one = lcd_echo(10000000, 0x1234567, buffer, &a), two = lcd_echo(10000000, 0x89ABCDE, buffer, &b);
+    good = a && b && one != two && lcd_echo(10000000, 0x1234567, buffer, &again) == one; // okuma hattı çalışıyor mu
+    for (int i = 0; i < 24 && good; i++) good = lcd_echo(LCD_TURBO, i & 1 ? 0x89ABCDE : 0x1234567, buffer, &again) == (i & 1 ? two : one);
+    lcd_clock(LCD_SAFE);
+    xQueueSend(free_buffers, &band, 0);
+    return good;
 }
 
 #ifdef NS_TEST
@@ -579,7 +624,7 @@ static void close_wifi() {
     esp_wifi_stop();
     esp_wifi_deinit();
     wifi_on = false;
-    lcd_clock(LCD_FAST);
+    lcd_clock(lcd_fast);
 }
 
 static void show_wifi() {
@@ -753,12 +798,44 @@ extern "C" void app_main() {
     }
     vTaskPrioritySet(nullptr, 2);
     open_touch();
+    uint8_t line = 0; // 0: ekran hızı denenebilir, 1: deneme sürüyor, 2: hep güvenli hız
+    load("ekranhiz", &line, sizeof(line));
+    if (line == 1) { line = 2; store("ekranhiz", &line, sizeof(line)); } // geçen deneme kutuyu kapattı, bir daha deneme
+    if (line == 0) {
+        const uint8_t trying = 1;
+        uint8_t tried = 0;
+        load("denendi", &tried, sizeof(tried));
+        if (!tried) store("ekranhiz", &trying, sizeof(trying));
+        // Deneme takılırsa kutu kilitli kalmasın: 3 saniyede yeniden başlar, kayıttaki 1 yüzünden bir daha denemez
+        esp_timer_handle_t guard;
+        esp_timer_create_args_t args = {};
+        args.callback = [](void*) {
+            const uint8_t never = 2;
+            store("ekranhiz", &never, sizeof(never));
+            esp_restart();
+        };
+        ESP_ERROR_CHECK(esp_timer_create(&args, &guard));
+        esp_timer_start_once(guard, 3000000);
+        if (lcd_takes_turbo()) lcd_fast = LCD_TURBO;
+        esp_timer_stop(guard);
+        esp_timer_delete(guard);
+        if (!tried) { tried = 1; store("denendi", &tried, sizeof(tried)); store("ekranhiz", &line, sizeof(line)); }
+        lcd_clock(lcd_fast);
+    }
+    ESP_LOGW(TAG, "ekran hatti %d MHz", lcd_hz / 1000000);
     draw_frame();
     command(0x29); // ilk resim hazır, ekranı aç
 #ifndef NS_TEST
     bool held = true; // açılışta parmak basılıysa dokunma ayarı yeniden yapılır
     for (int i = 0, x, y; i < 8; i++) { if (!read_raw(&x, &y) && i > 2) held = false; vTaskDelay(pdMS_TO_TICKS(25)); }
-    if (!load("dokunma2", &calibration, sizeof(calibration)) || held) calibrate();
+    if (!load("dokunma2", &calibration, sizeof(calibration)) || held) {
+        if (held && lcd_fast != LCD_SAFE) { // görüntü bozuksa çıkış yolu: bundan sonra hep güvenli hız
+            line = 2;
+            store("ekranhiz", &line, sizeof(line));
+            lcd_clock(lcd_fast = LCD_SAFE);
+        }
+        calibrate();
+    }
 #endif
 #if !defined(NS_TEST) || defined(NS_SIM)
     if (home.mode == 0) wifi_menu(""); // ilk açılış
@@ -817,7 +894,7 @@ extern "C" void app_main() {
 
         game_prepare(game);
 #if defined(NS_TEST) && !defined(NS_SIM)
-        { static int n; dump = ++n == 60; if (n > 100 && n % 50 == 0) lcd_clock(n % 100 ? LCD_FAST : LCD_QUIET); }
+        { static int n; dump = ++n == 60; if (n > 100 && n % 50 == 0) lcd_clock(n % 100 ? LCD_SAFE : LCD_QUIET); }
 #endif
         // Bağlanırken ekran neredeyse hiç, odada az çizilir: ekran hattı sustukça Wi-Fi daha iyi duyar
         static int64_t drawn;
@@ -829,7 +906,23 @@ extern "C" void app_main() {
         draw_frame();
         if (++frames == 20) {
             const int64_t t = esp_timer_get_time();
-            game_set_fps(game, static_cast<int>(20000000 / (t - fps_start)));
+            const int fps = static_cast<int>(20000000 / (t - fps_start));
+            game_set_fps(game, fps);
+            if (game_is_playing(game)) {
+                // Çizim hattın gerisinde kalıyorsa yumuşatmayı azalt: akıcılık önce gelir
+                static int slow;
+                const int most = lcd_hz / (SCR_W * SCR_H * 16), enough = most * 3 / 4 < 30 ? most * 3 / 4 : 30;
+                slow = fps < enough ? slow + 1 : 0;
+                if (slow >= 4 && game_fine() > 0) { game_set_fine(game_fine() - 1); slow = 0; }
+            }
+#ifndef NS_TEST
+            // Maçta modem iyi duyuluyorsa ekran hattı yavaşlatılmaz
+            int signal = -100;
+            if (wifi_on) {
+                const bool near = game_is_playing(game) && use_home() && home_linked && esp_wifi_sta_get_rssi(&signal) == ESP_OK && signal > (lcd_hz == LCD_SAFE ? -68 : -60);
+                lcd_clock(near ? LCD_SAFE : LCD_QUIET);
+            }
+#endif
 #ifdef NS_TEST
             ESP_LOGW(TAG, "%d FPS, bos bellek %u, en az %u", static_cast<int>(20000000 / (t - fps_start)), static_cast<unsigned>(esp_get_free_heap_size()), static_cast<unsigned>(esp_get_minimum_free_heap_size()));
 #endif
