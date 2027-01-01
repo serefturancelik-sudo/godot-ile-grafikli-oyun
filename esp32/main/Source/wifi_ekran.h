@@ -25,6 +25,10 @@ static const Box LIST_BACK = { 6, 202, 98, 34 }, LIST_SCAN = { 110, 202, 98, 34 
     PASS_BACK = { 2, 202, 62, 36 }, PASS_CASE = { 66, 202, 62, 36 }, PASS_SPACE = { 130, 202, 50, 36 }, PASS_DEL = { 182, 202, 50, 36 }, PASS_OK = { 234, 202, 84, 36 };
 static Box row_box(int i) { return (Box){ 6, (int16_t)(34 + i * 33), 308, 31 }; }
 
+bool wifi_same(const char* saved, const char* found) {
+    const size_t n = strlen(saved);
+    return n && !strncmp(saved, found, n) && (!found[n] || strstr(found + n, "2.4") || strstr(found + n, "2,4"));
+}
 int wifi_screen_touch(WifiScreen* u, bool down, int x, int y) {
     if (down) { u->down = true; u->x = (int16_t)x; u->y = (int16_t)y; return WIFI_NOTHING; } // kaydırarak düzeltilebilsin: parmak kalkınca basılır
     if (!u->down) return WIFI_NOTHING;
@@ -39,7 +43,7 @@ int wifi_screen_touch(WifiScreen* u, bool down, int x, int y) {
             if (k >= u->count || !inside(row_box(i), x, y)) continue;
             strcpy(u->ssid, u->nets[k].ssid); u->password[0] = 0; u->message = "";
             if (!u->nets[k].locked) return WIFI_CONNECT;
-            if (*u->saved_ssid && !strcmp(u->ssid, u->saved_ssid)) { strcpy(u->password, u->saved_password); return WIFI_CONNECT; }
+            for (int j = 0; j < u->saved_count; j++) if (wifi_same(u->saved[j].ssid, u->ssid)) { strcpy(u->password, u->saved[j].password); return WIFI_CONNECT; }
             u->typing = true; u->keys = 0;
         }
         return WIFI_NOTHING;
@@ -70,7 +74,13 @@ void game_render_wifi(Game* g, uint16_t* out, int y0, int y1, const WifiScreen* 
         for (int i = 0; i < WIFI_ROWS; i++) {
             const int k = u->page * WIFI_ROWS + i; if (k >= u->count) break;
             const Box r = row_box(i); const bool on = u->down && inside(r, u->x, u->y);
-            rect(b, r.x, r.y, r.w, r.h, on ? C_BLUE : C_PANEL); ascii_text(b, r.x + 10, r.y + 6, u->nets[k].ssid, C_WHITE);
+            rect(b, r.x, r.y, r.w, r.h, on ? C_BLUE : C_PANEL); const char* name = u->nets[k].ssid; const int len = (int)strlen(name);
+            if (ascii_w(name) < 224) ascii_text(b, r.x + 10, r.y + 6, name, C_WHITE);
+            else { // uzun adın sonu da görünsün: "_2.4GHz" ve "_5GHz" orada ayrılır
+                const char* tail = name + (len > 8 ? len - 8 : 0); const int tx = 232 - ascii_w(tail);
+                ascii_text(b, r.x + 10, r.y + 6, name, C_WHITE); rect(b, tx - 20, r.y, 320 - tx, r.h, on ? C_BLUE : C_PANEL);
+                ascii_text(b, tx - 16, r.y + 6, "..", C_CONC); ascii_text(b, tx, r.y + 6, tail, C_WHITE);
+            }
             rect(b, 236, r.y, 78, r.h, on ? C_BLUE : C_PANEL); // uzun ad çubuklara taşmasın
             if (u->nets[k].locked) text(b, 242, r.y + 12, "ŞİFRELİ", 1, C_CONC);
             const int bars = u->nets[k].rssi > -55 ? 4 : u->nets[k].rssi > -67 ? 3 : u->nets[k].rssi > -78 ? 2 : 1;

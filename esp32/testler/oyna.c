@@ -42,15 +42,16 @@ static int type_text(WifiScreen* u, const char* s) { // her harfi bulup düğmes
 }
 static void wifi_test(const char* d) {
     SaveData s = {0}; Game* g = game_create(&s, 5, false); WifiScreen u = {0}; u.message = "";
-    const char* names[7] = { "Superonline_WiFi_5G", "TurkTelekom_T4K2A", "Cok Uzun Isimli Bir Kablosuz Ag 1", "Misafir", "Çağrı Evi", "Komsu", "Son" };
+    const char* names[7] = { "Superonline_WiFi_5G", "TurkTelekom_T4K2A", "Cok Uzun Isimli Bir Kablosuz Ag 1", "Misafir", "Çağrı Evi", "Komsu", "FiberEv_TP00A0_2.4GHz" };
     for (int i = 0; i < 7; i++) { strncpy(u.nets[i].ssid, names[i], 32); u.nets[i].rssi = (int8_t)(-45 - i * 8); u.nets[i].locked = i != 3; } u.count = 7;
     wshot(g, &u, d, "w_liste");
     check(wtap(&u, LIST_SCAN) == WIFI_SCAN && wtap(&u, LIST_BACK) == WIFI_SKIP, "Wi-Fi: tara ve gec dugmeleri");
-    wtap(&u, LIST_NEXT); check(u.page == 1, "Wi-Fi: diger aglar"); wtap(&u, LIST_NEXT); check(u.page == 0, "Wi-Fi: basa doner");
+    wtap(&u, LIST_NEXT); wshot(g, &u, d, "w_liste2"); check(u.page == 1, "Wi-Fi: diger aglar"); wtap(&u, LIST_NEXT); check(u.page == 0, "Wi-Fi: basa doner");
     check(wtap(&u, row_box(3)) == WIFI_CONNECT && !strcmp(u.ssid, "Misafir") && !u.typing, "Wi-Fi: sifresiz ag dogrudan baglanir");
     wtap(&u, row_box(1)); check(u.typing && !strcmp(u.ssid, names[1]), "Wi-Fi: sifre ekrani");
-    strcpy(u.saved_ssid, u.nets[2].ssid); strcpy(u.saved_password, "eskisifre"); u.typing = false;
+    WifiSaved saved[2] = { { "Baska", "x" }, { "", "eskisifre" } }; strcpy(saved[1].ssid, u.nets[2].ssid); u.saved = saved; u.saved_count = 2; u.typing = false;
     check(wtap(&u, row_box(2)) == WIFI_CONNECT && !u.typing && !strcmp(u.password, "eskisifre"), "Wi-Fi: kayitli agin sifresi sorulmaz");
+    check(wifi_same("Ev", "Ev") && wifi_same("Ev", "Ev_2.4GHz") && !wifi_same("Ev", "Ev_5GHz") && !wifi_same("Ev", "Evren") && !wifi_same("", "Ev") && !wifi_same("Ev_2.4GHz", "Ev"), "Wi-Fi: 2.4GHz ekli ad taninir");
     wtap(&u, row_box(1)); check(u.typing && !*u.password, "Wi-Fi: baska agda sifre bos");
     type_text(&u, "kisa"); check(wtap(&u, PASS_OK) == WIFI_NOTHING && *u.message, "Wi-Fi: kisa sifre reddedilir");
     for (int i = 0; i < 6; i++) wtap(&u, PASS_DEL);
@@ -62,7 +63,7 @@ static void wifi_test(const char* d) {
     check(wtap(&u, PASS_OK) == WIFI_CONNECT && !strcmp(u.password, "Evim_2024!kedi"), "Wi-Fi: baglan");
     char c[8]; check(room_code("192.168.1.10", c) && !strcmp(c, "000266") && room_code("192.168.4.1:80", c) && !strcmp(c, "001025") && !room_code("", c), "oyun kodu");
     game_set_wifi("Superonline_WiFi_5G", ""); g->net = NET_HOST; g->state = ST_LOBBY; shot(g, d, "w_oda0"); game_set_address(g, "192.168.1.10"); shot(g, d, "w_oda");
-    game_set_wifi("NUKLEER-A7", "12345678"); game_set_wifi_note("EV AĞI OLMADI (1000/88). TABLETİ BU AĞA BAĞLA, KODU YAZ"); game_set_address(g, "192.168.4.1"); shot(g, d, "w_oda_kendi");
+    game_set_wifi("NUKLEER-A7", "12345678"); game_set_wifi_note("EV AĞI OLMADI (2006/74/12). TABLETİ BU AĞA BAĞLA"); game_set_address(g, "192.168.4.1"); shot(g, d, "w_oda_kendi");
     tap(g, 270, 18); check(game_take_wifi(g) && !game_take_wifi(g), "WI-FI dugmesi"); game_destroy(g);
 }
 #endif

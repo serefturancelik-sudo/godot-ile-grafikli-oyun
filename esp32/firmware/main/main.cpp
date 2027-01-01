@@ -301,7 +301,12 @@ static void calibrate() {
 
 // ---- Wi-Fi: evdeki ağa bağlanır; ağ seçilmediyse kutu kendi ağını açar. Yalnız gerektiğinde açıktır ----
 static char wifi_name[16], wifi_password[12];
-static struct Home { uint8_t mode; char ssid[33], password[65]; } home; // mode 0: sorulmadı, 1: ev ağı, 2: kutunun kendi ağı
+static struct Home { uint8_t mode; char ssid[33], password[65]; } home; // mode 0: sorulmadı, 1: kayıtlı ağlar, 2: kutunun kendi ağı
+static constexpr int KNOWN_MAX = 4;
+static WifiSaved known[KNOWN_MAX];              // kayıtlı ağlar, en son kullanılan başta; boş ad: yer boş
+static struct Spot { char ssid[33], password[65]; uint8_t bssid[6], channel; int8_t rssi; } spots[KNOWN_MAX]; // şu an yakında olanlar
+static int spot_count, spot_at;
+static bool none_near;                          // kayıtlı ağların hiçbiri yakında değil: menü açılır
 static bool wifi_on, wifi_ready;
 static std::atomic<bool> home_linked, home_wanted;
 static std::atomic<int> home_reason;           // son kopma nedeni (WIFI_REASON_...)
@@ -310,6 +315,10 @@ static std::atomic<uint32_t> home_joined_ms;
 static esp_netif_t* home_net;
 static bool own_ip_tried, own_ip_used;         // modem adres vermeyince kutu kendisi seçer (ev_agi.h)
 static struct LastIp { char ssid[33]; esp_netif_ip_info_t ip; } last_ip; // modemin en son verdiği adres
+static std::atomic<int> home_heard;            // adres beklerken modemden gelen paket sayısı
+static bool counting;
+static int seen_heard;
+static int seen_code;                          // modeme girilip adres alınamadıysa nerede kalındığı
 static int64_t home_try;
 static int home_way;
 static char target_ssid[33], target_password[65];
@@ -318,12 +327,14 @@ static int target_rssi;                         // ekrana yazılır, 0: hiç duy
 static bool own_now; // ev ağı olmadı: yeniden başlayana ya da ağ seçilene kadar kutunun kendi ağı kullanılır
 
 static void wifi_event(void*, esp_event_base_t base, int32_t id, void* data) {
+    if (base == IP_EVENT && id == IP_EVENT_TX_RX) { if (static_cast<ip_event_tx_rx_t*>(data)->dir == ESP_NETIF_RX) home_heard = home_heard + 1; return; }
     if (base == IP_EVENT) { home_linked = true; return; }
     if (id == WIFI_EVENT_STA_CONNECTED) { home_joined_ms = static_cast<uint32_t>(esp_timer_get_time() / 1000); home_joined = true; return; }
     if (id != WIFI_EVENT_STA_DISCONNECTED) return;
     home_linked = home_joined = false;
+    if (!home_wanted) return; // bağlantıyı kutunun kendisi kesti
     home_reason = static_cast<wifi_event_sta_disconnected_t*>(data)->reason;
-    if (home_wanted) esp_wifi_connect();
+    esp_wifi_connect();
 }
 static bool start_wifi(wifi_mode_t mode) {
     if (!wifi_ready) {
@@ -331,10 +342,12 @@ static bool start_wifi(wifi_mode_t mode) {
         esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, wifi_event, nullptr);
         esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, wifi_event, nullptr);
         esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, nullptr);
+        esp_event_handler_register(IP_EVENT, IP_EVENT_TX_RX, wifi_event, nullptr);
         wifi_ready = true;
     }
     lcd_clock(LCD_QUIET);
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    if (mode == WIFI_MODE_STA) init.ampdu_rx_enable = init.ampdu_tx_enable = 0; // paket birleştirme yok: oyun az veri yollar, zayıf ağda tek tek gitsin
     if (esp_wifi_init(&init) != ESP_OK) { esp_wifi_deinit(); return false; }
     wifi_config_t config = {};
     strcpy(reinterpret_cast<char*>(config.ap.ssid), wifi_name);
@@ -367,11 +380,56 @@ static void find_home() {
         memcpy(target_bssid, found[0].bssid, sizeof(target_bssid));
     }
 }
+/** Çevreyi tarar, kayıtlı ağlardan yakında olanları güçlüden zayıfa dizer */
+static wifi_ap_record_t found[WIFI_MAX];
+static void find_known() {
+    spot_count = spot_at = 0;
+    for (int pass = 0; pass < 2 && !spot_count; pass++) {
+        wifi_scan_config_t c = {};
+        c.scan_time.active.min = 120;
+        c.scan_time.active.max = 250;
+        uint16_t n = WIFI_MAX;
+        if (esp_wifi_scan_start(&c, true) != ESP_OK || esp_wifi_scan_get_ap_records(&n, found) != ESP_OK) continue;
+        bool used[KNOWN_MAX] = {};
+        for (int i = 0; i < n; i++) for (int k = 0; k < KNOWN_MAX; k++) {
+            const char* name = reinterpret_cast<const char*>(found[i].ssid);
+            if (used[k] || !wifi_same(known[k].ssid, name)) continue;
+            used[k] = true;
+            Spot& s = spots[spot_count++];
+            snprintf(s.ssid, sizeof(s.ssid), "%s", name);
+            strcpy(s.password, known[k].password);
+            memcpy(s.bssid, found[i].bssid, sizeof(s.bssid));
+            s.channel = found[i].primary;
+            s.rssi = found[i].rssi;
+            break;
+        }
+    }
+}
+static void remember(const char* ssid, const char* password) {
+    WifiSaved w = {};
+    snprintf(w.ssid, sizeof(w.ssid), "%s", ssid);
+    snprintf(w.password, sizeof(w.password), "%s", password);
+    int at = 0; // aynı ağ varsa onun, yoksa en eskinin yerine
+    while (at < KNOWN_MAX - 1 && strcmp(known[at].ssid, ssid) != 0) at++;
+    memmove(known + 1, known, sizeof(WifiSaved) * at);
+    known[0] = w;
+    store("aglar", known, sizeof(known));
+}
 /** Her modem aynı ayarla anlaşmaz: 0 normal, 1 WPA3 ve korumalı çerçeve kapalı, 2 ayrıca eski ve sağlam 11b/g hızları */
 static bool home_connect(int way) {
+    const bool again = home_wanted;
     home_wanted = false;
     esp_wifi_disconnect();
-    vTaskDelay(pdMS_TO_TICKS(way ? 200 : 20));
+    vTaskDelay(pdMS_TO_TICKS(way || again ? 200 : 20));
+    if (way == 1) { // modem kutunun eski kaydında takıldıysa: ikinci bir MAC adresiyle yeni cihaz gibi gir
+        uint8_t mac[6] = {};
+        esp_read_mac(mac, ESP_MAC_WIFI_STA);
+        mac[0] |= 2;
+        esp_wifi_stop();
+        esp_wifi_set_mac(WIFI_IF_STA, mac);
+        esp_wifi_start();
+        esp_wifi_set_ps(WIFI_PS_NONE);
+    }
     if (way || !target_channel) find_home();
     wifi_config_t config = {};
     memcpy(config.sta.ssid, target_ssid, strlen(target_ssid));
@@ -396,13 +454,26 @@ static bool home_connect(int way) {
     static constexpr int8_t POWER[3] = { 60, 78, 44 };
     esp_wifi_set_max_tx_power(way == 1 && esp_reset_reason() == ESP_RST_BROWNOUT ? 52 : POWER[way]);
     esp_netif_dhcpc_start(home_net); // önceki denemede kendi adresini seçmiş olabilir
+    esp_netif_tx_rx_event_enable(home_net);
+    counting = true;
+    home_heard = 0;
     own_ip_tried = own_ip_used = false;
     home_linked = home_joined = false;
     home_try = esp_timer_get_time();
     home_wanted = true;
     return esp_wifi_connect() == ESP_OK;
 }
+static bool join_spot(int way) {
+    const Spot& s = spots[spot_at];
+    strcpy(target_ssid, s.ssid);
+    strcpy(target_password, s.password);
+    memcpy(target_bssid, s.bssid, sizeof(target_bssid));
+    target_channel = s.channel;
+    target_rssi = s.rssi;
+    return home_connect(way);
+}
 static bool join_home(const char* ssid, const char* password) {
+    spot_count = seen_code = seen_heard = 0;
     if (strcmp(ssid, target_ssid) != 0) { target_channel = 0; target_rssi = 0; }
     strcpy(target_ssid, ssid);
     strcpy(target_password, password);
@@ -410,11 +481,14 @@ static bool join_home(const char* ssid, const char* password) {
     home_way = 0;
     return home_connect(0);
 }
-/** Sürekli çağrılır: 11 saniyede bağlantı kurulamadıysa sıradaki ayarla yeniden dener */
+/** Sürekli çağrılır: bağlantı kurulamadıysa sıradaki ağı, hepsi denendiyse sıradaki ayarı dener */
+static void show_wifi();
 static void push_home() {
     const int64_t now = esp_timer_get_time();
     if (!home_wanted || home_linked) {
         home_try = now;
+        if (home_linked && counting) esp_netif_tx_rx_event_disable(home_net); // bağlandı: paket saymak gereksiz
+        if (home_linked) counting = false;
         if (home_linked && !own_ip_used) { // modemin verdiği adresi sakla
             LastIp got = {};
             strcpy(got.ssid, target_ssid);
@@ -422,7 +496,7 @@ static void push_home() {
         }
         return;
     }
-    if (home_joined && !own_ip_tried && static_cast<uint32_t>(now / 1000) - home_joined_ms > 6000) {
+    if (home_joined && !own_ip_tried && static_cast<uint32_t>(now / 1000) - home_joined_ms > 5000) {
         own_ip_tried = true;
         static constexpr uint32_t GATEWAYS[] = { ESP_IP4TOADDR(192, 168, 1, 1), ESP_IP4TOADDR(192, 168, 0, 1), ESP_IP4TOADDR(192, 168, 2, 1), ESP_IP4TOADDR(192, 168, 100, 1), ESP_IP4TOADDR(192, 168, 8, 1), ESP_IP4TOADDR(192, 168, 1, 254) };
         uint8_t mac[6] = {};
@@ -430,7 +504,11 @@ static void push_home() {
         own_ip_used = own_address(home_net, strcmp(last_ip.ssid, target_ssid) == 0 ? last_ip.ip : esp_netif_ip_info_t {}, GATEWAYS, sizeof(GATEWAYS) / sizeof(GATEWAYS[0]), mac[5]);
         return;
     }
-    if (now - home_try > (home_joined ? 16000000 : 11000000)) home_connect(home_way = (home_way + 1) % 3);
+    if (home_joined ? static_cast<uint32_t>(now / 1000) - home_joined_ms < 10000 : now - home_try < 11000000) return;
+    if (spot_count && ++spot_at < spot_count) { join_spot(home_way); show_wifi(); return; }
+    home_way = (home_way + 1) % 3;
+    spot_at = 0;
+    if (spot_count) { join_spot(home_way); show_wifi(); } else home_connect(home_way);
 }
 static bool use_home() { return home.mode == 1 && !own_now; }
 static bool bad_password() {
@@ -440,16 +518,25 @@ static bool bad_password() {
 /** Odada kodun altında yazan açıklama */
 static const char* home_problem() {
     static char text[96];
-    const int code = home_joined ? (own_ip_tried ? 2000 : 1000) + dhcp_step(home_net) : home_reason.load(); // 1000: modeme girildi, adres bekleniyor, 2000: modem ARP'ye de cevap vermedi
-    if (own_now) snprintf(text, sizeof(text), "EV AĞI OLMADI (%d/%d). TABLETİ BU AĞA BAĞLA, KODU YAZ", code, -target_rssi);
+    if (home_joined && !home_linked) { seen_code = (own_ip_tried ? 2000 : 1000) + dhcp_step(home_net); if (home_heard > seen_heard) seen_heard = home_heard; } // 1000: modeme girildi, adres bekleniyor, 2000: modem ARP'ye de cevap vermedi
+    const int code = seen_code ? seen_code : home_reason.load();
+    if (own_now) snprintf(text, sizeof(text), "EV AĞI OLMADI (%d/%d/%d). TABLETİ BU AĞA BAĞLA", code, -target_rssi, seen_heard);
     else if (!use_home()) return "TABLETİ BU AĞA BAĞLA, SONRA KODU YAZ";
-    else if (code) snprintf(text, sizeof(text), "BİRAZ BEKLE, YENİDEN DENENİYOR (%d/%d)", code, -target_rssi);
+    else if (code) snprintf(text, sizeof(text), "BİRAZ BEKLE, YENİDEN DENENİYOR (%d/%d/%d)", code, -target_rssi, seen_heard);
     else return "BİRAZ BEKLE";
     return text;
 }
 static bool open_wifi() {
     if (!use_home()) return start_wifi(WIFI_MODE_AP);
-    return start_wifi(WIFI_MODE_STA) && join_home(home.ssid, home.password);
+    game_set_wifi_note("YAKINDAKİ AĞLAR TARANIYOR");
+    game_prepare(game);
+    draw_frame();
+    if (!start_wifi(WIFI_MODE_STA)) return false;
+    find_known();
+    none_near = !spot_count;
+    seen_code = seen_heard = home_way = 0;
+    home_reason = 0;
+    return !none_near && join_spot(0);
 }
 static void close_wifi() {
     home_wanted = false;
@@ -462,7 +549,7 @@ static void close_wifi() {
 }
 
 static void show_wifi() {
-    if (use_home()) game_set_wifi(home.ssid, "");
+    if (use_home()) game_set_wifi(*target_ssid ? target_ssid : known[0].ssid, "");
     else game_set_wifi(wifi_name, wifi_password);
 }
 static void scan(WifiScreen* u) {
@@ -470,7 +557,6 @@ static void scan(WifiScreen* u) {
     u->message = "AĞLAR TARANIYOR...";
     u->count = u->page = 0;
     draw_frame();
-    static wifi_ap_record_t found[WIFI_MAX];
     uint16_t n = WIFI_MAX;
     home_wanted = false;
     esp_wifi_disconnect();
@@ -494,7 +580,8 @@ static void wifi_menu(const char* message) {
     auto* u = static_cast<WifiScreen*>(calloc(1, sizeof(WifiScreen)));
     if (!u) return;
     u->message = "";
-    if (home.mode == 1) { strcpy(u->saved_ssid, home.ssid); strcpy(u->saved_password, home.password); }
+    u->saved = known;
+    u->saved_count = KNOWN_MAX;
     wifi_screen = u;
     if (!start_wifi(WIFI_MODE_STA)) message = "WI-FI AÇILAMADI, YENİDEN TARA"; else scan(u);
     u->message = message;
@@ -503,7 +590,7 @@ static void wifi_menu(const char* message) {
         int x = 0, y = 0;
         const bool down = read_touch(&x, &y);
         const int job = wifi_screen_touch(u, down, x, y);
-        if (job == WIFI_SKIP) { home = {}; home.mode = 2; own_now = false; break; }
+        if (job == WIFI_SKIP) { home.mode = *known[0].ssid ? 1 : 2; own_now = *known[0].ssid; break; } // kayıtlı ağ varsa kutu açılınca yine aranır
         if (job != WIFI_NOTHING && !wifi_on && !start_wifi(WIFI_MODE_STA)) { u->message = "WI-FI AÇILAMADI, YENİDEN TARA"; }
         else if (job == WIFI_SCAN) scan(u);
         else if (job == WIFI_CONNECT) {
@@ -520,10 +607,8 @@ static void wifi_menu(const char* message) {
             const bool wrong = !home_linked && bad_password() && ++tries < 2;
             if (!wrong) { // bağlandı ya da ağ olmuyor: ağ yine kaydedilir, olmadıysa bu seferlik kutunun kendi ağı açılır
                 own_now = !home_linked;
-                home = {};
                 home.mode = 1;
-                strcpy(home.ssid, u->ssid);
-                strcpy(home.password, u->password);
+                remember(u->ssid, u->password);
                 break;
             }
             u->message = "ŞİFREYİ KONTROL ET";
@@ -539,6 +624,21 @@ static void wifi_menu(const char* message) {
     wifi_screen = nullptr;
     free(u);
     if (!home_linked) close_wifi(); // ev ağına bağlıysa öyle kalır, oda hemen açılır
+}
+
+/** Yükleme dosyasına eklenmiş ağlar (araclar/ag_ekle.py): kayda alınır, şifreler o bölümden silinir */
+static void take_given_networks() {
+    const esp_partition_t* p = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, static_cast<esp_partition_subtype_t>(0x41), "ayar");
+    struct { char magic[4]; WifiSaved nets[KNOWN_MAX]; } given;
+    if (!p || esp_partition_read(p, 0, &given, sizeof(given)) != ESP_OK || memcmp(given.magic, "NSW1", 4) != 0) return;
+    for (int i = KNOWN_MAX - 1; i >= 0; i--) {
+        WifiSaved& w = given.nets[i];
+        w.ssid[32] = w.password[64] = 0;
+        if (*w.ssid) remember(w.ssid, w.password);
+    }
+    home.mode = 1;
+    store("ev", &home, sizeof(home));
+    esp_partition_erase_range(p, 0, p->erase_size);
 }
 
 extern const uint8_t page_start[] asm("_binary_sayfa_bin_start"), page_end[] asm("_binary_sayfa_bin_end");
@@ -574,7 +674,8 @@ static const char* why_restarted() {
 extern "C" void app_main() {
     game_set_note(why_restarted());
     esp_err_t e = nvs_flash_init();
-    if (e != ESP_OK) { nvs_flash_erase(); e = nvs_flash_init(); }
+    if (e == ESP_OK && nvs_open("nukleer", NVS_READONLY, &storage) == ESP_OK) nvs_close(storage);
+    else { nvs_flash_deinit(); nvs_flash_erase(); e = nvs_flash_init(); } // ilk kurulum: önceki yazılımın kayıtları yer kaplamasın
     ESP_ERROR_CHECK(e);
     ESP_ERROR_CHECK(nvs_open("nukleer", NVS_READWRITE, &storage));
 
@@ -596,6 +697,11 @@ extern "C" void app_main() {
     snprintf(wifi_name, sizeof(wifi_name), "NUKLEER-%02X", mac[5]);
     if (!load("ev", &home, sizeof(home))) home = {};
     if (!load("ip", &last_ip, sizeof(last_ip))) last_ip = {};
+    if (!load("aglar", known, sizeof(known))) {
+        memset(known, 0, sizeof(known));
+        if (home.mode == 1 && *home.ssid) remember(home.ssid, home.password); // 3.5 ve öncesinin tek kaydı
+    }
+    take_given_networks();
     show_wifi();
 
     SaveData save = {};
@@ -636,7 +742,7 @@ extern "C" void app_main() {
 
         const bool ask = game_take_wifi(game);
         if (!wifi_on || !use_home() || home_linked || !game_is_host(game) || game_is_playing(game)) alone = ms;
-        const bool give_up = ms - alone > 55000;
+        const bool give_up = ms - alone > (spot_count > 1 ? 80000u : 55000u);
         push_home();
         if (ask || give_up) {
             if (net) { net_close(net); net = nullptr; }
@@ -658,6 +764,12 @@ extern "C" void app_main() {
             // Ev ağında oda, bağlantı kurulunca açılır: bellek o ana kadar Wi-Fi'ye kalır
             if ((wifi_on || open_wifi()) && (!use_home() || home_linked)) {
                 net = net_open(game, { page_start, static_cast<uint32_t>(page_end - page_start) }, { static_cast<const uint8_t*>(assets), part->size });
+            }
+            if (none_near) {
+                none_near = false;
+                wifi_menu("KAYITLI AĞLAR YAKINDA YOK, AĞ SEÇ");
+                last = esp_timer_get_time();
+                retry = alone = static_cast<uint32_t>(last / 1000);
             }
             ESP_LOGW(TAG, "ag %d, bos bellek %u", net != nullptr, static_cast<unsigned>(esp_get_free_heap_size()));
         }

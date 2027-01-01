@@ -30,12 +30,15 @@ void game_set_note(const char* text);
 enum { WIFI_ROWS = 5, WIFI_MAX = 20 };
 enum { WIFI_NOTHING, WIFI_SCAN, WIFI_CONNECT, WIFI_SKIP };
 typedef struct { char ssid[33]; int8_t rssi; bool locked; } WifiNet;
+typedef struct { char ssid[33], password[65]; } WifiSaved;
 typedef struct {
     WifiNet nets[WIFI_MAX]; int count, page, keys; // keys: 0 küçük, 1 büyük harf, 2 işaretler
     bool typing, busy, down; int16_t x, y;
     char ssid[33], password[65]; const char* message;
-    char saved_ssid[33], saved_password[65]; // kayıtlı ağa dokununca şifre yeniden sorulmaz
+    const WifiSaved* saved; int saved_count; // kayıtlı ağa dokununca şifre yeniden sorulmaz
 } WifiScreen;
+/** Kayıtlı ad, bulunan ağın adı mı; "Ev" kaydı modemin "Ev_2.4GHz" ağını da tanır */
+bool wifi_same(const char* saved, const char* found);
 /** Dokunmayı işler, yapılacak işi döndürür (WIFI_...) */
 int wifi_screen_touch(WifiScreen* screen, bool down, int x, int y);
 void game_render_wifi(Game* game, uint16_t* out, int y0, int y1, const WifiScreen* screen);
