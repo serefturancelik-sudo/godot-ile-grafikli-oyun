@@ -32,6 +32,7 @@ p{margin:0 0 12px}
 .btn:active{transform:translateY(3px);box-shadow:0 2px 0 #0006}
 .btn:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3px}
 .play{background:var(--green)}.apk{background:var(--blue)}.win{background:#0b7d8f}.mac{background:#7b4fc9}.lx{background:#c2570c}.la{background:#b5326f}.esp{background:#c9302c}
+video{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#000;border-radius:12px;border:2px solid var(--line)}
 .maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:18px}
 .maps figure{margin:0;background:var(--panel);border:2px solid var(--line);border-radius:12px;overflow:hidden}
 .maps img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
@@ -65,6 +66,11 @@ a{color:var(--gold)}
 <a class="btn la" href="indir/NukleerSavasi_arm64.deb" download>LINUX ARM<small>DEB, arm64, __LA__ MB</small></a>
 <a class="btn esp" href="esp32/">ESP32<small>Tarayıcıdan yükle</small></a>
 </div></div></header>
+
+<section><div class="wrap">
+<h2>3 dakikada oyun</h2>
+<video controls playsinline preload="none" width="1280" height="720" poster="resim/tanitim.jpg" src="video/tanitim.mp4" aria-label="Oyunu anlatan Türkçe seslendirmeli ve altyazılı video"></video>
+</div></section>
 
 <section><div class="wrap">
 <h2>Üç harita</h2>

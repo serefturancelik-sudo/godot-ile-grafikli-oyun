@@ -13,6 +13,9 @@ for f in ('NukleerSavasi_amd64.deb', 'NukleerSavasi_arm64.deb', 'NukleerSavasi.d
 shutil.copytree(R+'/site/esp32', O+'/esp32'); shutil.copytree(B+'/esp32', O+'/esp32', dirs_exist_ok=True)
 for f in ('ui/logo.png', 'ui/icon.png', 'fonts/FiraSansCondensed-Black.ttf', 'fonts/FiraSansCondensed-Bold.ttf'): shutil.copy(f'{R}/assets/{f}', O+'/resim')
 for src, dst in {'kapak': 'menu', 'harita_kasaba': 'kasaba', 'harita_col': 'col', 'harita_kar': 'kar', 'lobi': 'lobi'}.items(): shutil.copy(f'{R}/ekran_goruntuleri/{src}.jpg', f'{O}/resim/{dst}.jpg')
+shutil.copy(R+'/site/tanitim.jpg', O+'/resim')
+if os.path.exists(B+'/video/tanitim.mp4'): shutil.copytree(B+'/video', O+'/video')  # 40 MB: yalnız gh-pages dalında durur
+else: print('UYARI: build/video/tanitim.mp4 yok, gh-pages dalındaki video/ klasörünü silme')
 mb = lambda f: str(round(os.path.getsize(f'{O}/indir/{f}')/1e6))
 page = open(R+'/site/index.html', encoding='utf8').read().replace('__APK__', mb('NukleerSavasi.apk')).replace('__WIN__', mb('NukleerSavasi_Windows.zip')).replace('__MAC__', mb('NukleerSavasi.dmg')).replace('__LX__', mb('NukleerSavasi_amd64.deb')).replace('__LA__', mb('NukleerSavasi_arm64.deb'))
 open(O+'/index.html', 'w', encoding='utf8').write(page); open(O+'/.nojekyll', 'w').close()
